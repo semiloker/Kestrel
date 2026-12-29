@@ -112,7 +112,8 @@ public:
     static LRESULT CALLBACK StaticWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
 private:
-    bool ensureGraphics();
+    bool compactTarget = false;
+    bool ensureGraphics(bool compact);
     void releaseGraphics();
     bool ensureSurface(int width, int height);
     void releaseSurface();

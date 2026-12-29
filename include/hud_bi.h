@@ -169,7 +169,7 @@ struct hud_element_bi
         return row.left == other.row.left && row.right == other.row.right && row.color == other.row.color;
     }
 
-    hud_element_bi() : kind(HUD_EL_ROW), graph(HUD_G_NONE) {}
+    hud_element_bi() : kind(HUD_EL_ROW), row{}, graph(HUD_G_NONE) {}
 };
 
 class hud_bi

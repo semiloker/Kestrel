@@ -213,8 +213,10 @@ void overlay_bi::setScale(int percent)
     log_bi::write("overlay scale set to %d%%", hudScale);
 }
 
-bool overlay_bi::ensureGraphics()
+bool overlay_bi::ensureGraphics(bool compact)
 {
+    if (pRT && compactTarget != compact)
+        releaseGraphics();
     if (!pFactory)
     {
         if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &pFactory)) || !pFactory)
@@ -242,17 +244,24 @@ bool overlay_bi::ensureGraphics()
     if (!pRT)
     {
         D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
-            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            compact ? D2D1_RENDER_TARGET_TYPE_SOFTWARE : D2D1_RENDER_TARGET_TYPE_DEFAULT,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
             96.0f, 96.0f,
             D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE,
             D2D1_FEATURE_LEVEL_DEFAULT);
 
-        if (FAILED(pFactory->CreateDCRenderTarget(&props, &pRT)) || !pRT)
+        HRESULT result = pFactory->CreateDCRenderTarget(&props, &pRT);
+        if (FAILED(result) && compact)
+        {
+            props.type = D2D1_RENDER_TARGET_TYPE_DEFAULT;
+            result = pFactory->CreateDCRenderTarget(&props, &pRT);
+        }
+        if (FAILED(result) || !pRT)
         {
             pRT = nullptr;
             return false;
         }
+        compactTarget = compact;
 
         pRT->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         pRT->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -571,6 +580,11 @@ void overlay_bi::drawSeries(int index, const hud_series_bi &series, double scale
     for (size_t i = 0; i < n; ++i)
     {
         double v = series.at(i);
+        // Slower sensors often hold a value over several display ticks.
+        // Keep both ends of each plateau and every point bordering a gap.
+        if (series.connected(i) && series.connected(i + 1) &&
+            v == series.at(i - 1) && v == series.at(i + 1))
+            continue;
         if (v < 0.0)
             v = 0.0;
 
@@ -691,13 +705,6 @@ void overlay_bi::Render()
         return;
     }
 
-    if (!ensureGraphics())
-    {
-        if (trace)
-            log_bi::write("overlay trace: ensureGraphics failed");
-        return;
-    }
-
     hud.buildLayoutInto(layoutScratch);
 
     const std::vector<hud_element_bi> &elements = layoutScratch;
@@ -709,6 +716,16 @@ void overlay_bi::Render()
             emptyPanel = true;
             displayed.clear();
         }
+        return;
+    }
+
+    // A small text-only DC costs less to rasterize locally than to read
+    // back from the GPU. Let Direct2D choose the device for larger panels.
+    bool compact = elements.size() == 1 && elements.front().kind == HUD_EL_ROW;
+    if (!ensureGraphics(compact))
+    {
+        if (trace)
+            log_bi::write("overlay trace: ensureGraphics failed");
         return;
     }
 
