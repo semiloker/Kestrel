@@ -16,11 +16,9 @@ in an always-on-top overlay you can keep open while you play.
 
 <br>
 
-<img src="assets/graph.png" alt="The Kestrel overlay in use" width="330">
+<img src="assets/overlay-preview.png" alt="Kestrel's overlay editor with the Gaming preset" width="820">
 
-<sub>The overlay, showing metrics grouped by unit with an independently scaled
-graph per group. Frame rows read as dashes here because this capture was taken
-without administrator rights.</sub>
+<sub>The editor previews the same panel you see in a game. The example uses simulated readings.</sub>
 
 </div>
 
@@ -72,15 +70,15 @@ alongside Kestrel.
 
 ### Overlay
 
-- Per-pixel alpha overlay drawn with Direct2D and DirectWrite, styled after the
-  Apple Metal Performance HUD
+- The window and the per-pixel alpha overlay use [Areole](https://github.com/semiloker/areole).
+  Try the black or white theme under **Settings**.
 - Stays above composited fullscreen and borderless windowed games
 - Any of the four screen corners, adjustable margin
 - Rolling graphs cover 24 seconds at every refresh interval. Missing samples
   leave gaps. Each group shares a scale and a unit.
-- Choose **FPS only** for a compact number. In **Settings**, click a metric
-  name to toggle its label and min/max range where available. The arrows move
-  rows within a group. The preview uses the same scales as the overlay.
+- Choose **FPS only** for a compact number. Open **Overlay → Choose metrics**
+  to switch rows on or off. Expand a row for its label, min/max range, graph
+  and order controls where available. The preview uses the overlay's scales.
 - Refresh every 50, 100, 250 or 500 ms. Hidden panels skip rendering. Unchanged
   frames skip presentation. Recording continues when the overlay is hidden.
 - Global hotkeys: `Ctrl+Alt+H` to show and hide, `Ctrl+Alt+1/2/3` to switch
@@ -188,11 +186,11 @@ You can still configure the row before connecting a supported device.
   you always know it is running. The overlay does not have to be visible
 - The measured process, overlay monitor and per-game profile stay pinned for
   the entire run, even if you alt-tab while recording
-- In **Capture**, choose **Manual**, **30 s**, **60 s** or **120 s** before
+- In **Recordings**, choose **Manual**, **30 s**, **60 s** or **120 s** before
   recording. The hotkey uses this duration and can also stop a run early.
-- Filter saved runs by game, then select **A** and **B** beside two different
-  runs. The last column shows B minus A. Look for the duration warning before
-  comparing totals. Dashes indicate missing or insufficient samples.
+- Filter saved runs by game. When two or more runs are listed, choose **Compare runs**
+  and select **A** and **B** beside different runs. The last column shows B minus A.
+  Check the duration warning before comparing totals. Dashes indicate missing or insufficient samples.
 - Compare average FPS, 1% and 0.1% lows, stutters per minute, CPU package watts,
   CPU energy in Wh and frames per CPU Wh. Battery draw measures the whole
   device during discharge. A run's details also include median and worst
@@ -225,7 +223,8 @@ You can still configure the row before connecting a supported device.
 - Start with Windows, optionally elevated through a scheduled task so that no UAC
   prompt appears on every login
 - Per-monitor DPI aware
-- Light and dark themes with a selectable accent colour
+- Monochrome light and dark themes. Existing themes retain their light or
+  dark setting. The old accent colour no longer affects the UI.
 - Minimise to tray
 
 ---
@@ -254,8 +253,15 @@ Task Scheduler entry or `Run` registry value.
 
 ### Showing the overlay
 
-Open the Settings tab and enable the on-screen display, or press `Ctrl+Alt+H` at
-any time, including from inside a game.
+**Overview** shows CPU, GPU and RAM usage and links to the editor and recordings.
+On a laptop, battery details appear below. Narrow windows move the navigation
+from the side to the top.
+
+1. Open **Overlay** and choose **FPS only**, **Minimal**, **Gaming** or **Everything**.
+2. If the preview is too small, click **Enlarge**. Use **Choose metrics** to
+   adjust the layout or **My presets** to save it. **Esc** returns to the editor.
+3. Turn on **Show overlay** at the top of any page. Press `Ctrl+Alt+H` to
+   toggle it in a game.
 
 ### Enabling frame metrics
 
@@ -264,21 +270,21 @@ source, target process and whether Kestrel needs elevation, cannot start the
 trace or is waiting for frames. The live lows use a 20-second window. Each
 saved run uses the full recording.
 
-Open Settings and turn on **Run as administrator**. This registers a Windows
+Open **Settings → Behavior** and turn on **Run as administrator**. This registers a Windows
 scheduled task that starts Kestrel at logon with elevated rights. You will see one
 UAC prompt when the task is created and none afterwards, including when you start
 Kestrel manually, because it relaunches itself through that task.
 
 ### Configuration
 
-Everything is toggled from the Settings and Appearance tabs. The resulting
+Choose the language, theme, position, size and refresh interval in **Settings**. The resulting
 `%APPDATA%\Kestrel\settings.ini` is plain `key=value` text and can be edited by
 hand while Kestrel is closed. Profile section names are encoded so arbitrary
 executable names cannot alter the INI structure. Deleting the file resets
 everything.
 
 Choose **Use Windows language**, **English**, **Русский** or **简体中文** at
-first launch or under **Appearance**. The interface changes immediately.
+first launch or under **Settings**. The interface changes immediately.
 All three translations ship inside the EXE. An existing INI keeps its language
 and defaults to English when the key is absent. The compact HUD keeps familiar
 abbreviations and units.
@@ -289,7 +295,7 @@ Kestrel ignores the old ZIP's loose Chinese file beside the EXE. For another
 language, translate [the template](lang/example.lang), set `ui.language` to
 its code, and put `<code>.lang` beside the EXE or in the data directory.
 
-Open **Settings → Profiles** to see the current editing scope. Focus a game
+Open **Overlay → Profiles** to see the current editing scope. Focus a game
 and return to Kestrel to create a profile for its executable. Select a saved
 layout or global settings, then copy it to the game. Resetting a profile
 restores inheritance. Language, startup behaviour and recording duration
@@ -320,7 +326,7 @@ Kestrel writes a diagnostic log to `%APPDATA%\Kestrel\kestrel.log`, truncated on
 every start. It is the first place to look.
 
 **No frame rate, frame interval or GPU milliseconds.** The log will say
-`etw: not elevated`. Enable **Run as administrator** in Settings.
+`etw: not elevated`. Enable **Run as administrator** in **Settings → Behavior**.
 
 **Frame metrics work in some games but not others.** Kestrel recognises the
 common present events of DXGI, D3D9 and the DirectX graphics kernel. If a game
@@ -421,6 +427,7 @@ plus the PNG and SVG variants used by this document.
 | --- | --- |
 | `src/`, `include/` | Application source |
 | `assets/` | Logo and icon, generated by `tools/make_logo.py` |
+| `third_party/areole/` | Pinned Areole sources and MIT licence |
 | `tools/` | Helper scripts |
 | `app.rc`, `app.manifest` | Icon, version block, DPI awareness declaration |
 | `.github/workflows/` | Continuous integration and release automation |
@@ -430,7 +437,8 @@ Key modules:
 | File | Responsibility |
 | --- | --- |
 | `etw_bi.*` | ETW session, present-event tracking, per-process frame timing |
-| `overlay_bi.*` | Layered-window overlay and Direct2D rendering |
+| `canvas_bi.*` | Areole rasterization, font fallback, clipping and DPI scaling |
+| `overlay_bi.*` | Shared preview and layered-window overlay renderer |
 | `hud_bi.*` | Overlay data model, series history, layout |
 | `resource_usage_bi.*` | Shared PDH query for CPU, GPU, power and memory |
 | `gpu_sensor_bi.*` | GPU temperature via the WDDM adapter block, NVML fallback |

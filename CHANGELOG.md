@@ -9,7 +9,7 @@ rather than complete lists.
 ### Added
 
 - Built-in Russian, English and Simplified Chinese with a first-run picker
-  and live language switching in Appearance. The Chinese pack builds on
+  and live language switching in Settings. The Chinese pack builds on
   @Discover999's translation. Custom language files remain supported.
 - FPS-only preset, per-row label and range controls, and a profile menu for
   selecting, copying and resetting per-game layouts.
@@ -21,8 +21,12 @@ rather than complete lists.
 
 - HUD graphs use timestamped 24-second windows with gaps for missing data.
   The live frame statistics window remains 20 seconds.
-- The overlay skips hidden and identical frames, reuses DirectWrite layouts
-  and graph paths, and prefers software rendering for a single text row.
+- Redesigned the desktop window around Overview, Overlay, Recordings and
+  Settings. The editor opens with four presets and a live preview. Expand
+  a metric to see advanced options. Saved runs have a separate comparison mode.
+- Replaced Direct2D and DirectWrite with Areole 0.10.1 for the desktop UI
+  and HUD. The new light and dark themes ignore older accent colours.
+- The overlay skips hidden and identical frames and reuses graph buffers.
   A long capture's live low updates at most once a second while visible.
 - About identifies the measured process and ETW status. The GPU time estimate
   uses the actual GPU sampling interval and checks the process ID.

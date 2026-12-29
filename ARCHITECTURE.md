@@ -6,7 +6,7 @@ This document describes Kestrel's internal architecture for developers working o
 
 Kestrel is a native Windows desktop overlay/HUD application written in C++20. It reports battery health, CPU/GPU load, power draw, temperatures, memory, and network/disk activity, and captures real per-application frame-time statistics (FPS, 1%/0.1% lows, CPU/GPU-bound classification) using **ETW (Event Tracing for Windows)** — the same mechanism Intel PresentMon uses.
 
-- **Platform**: Win32 only (Direct2D/DirectWrite, DXGI, PDH, ETW, WMI, Task Scheduler COM API). No cross-platform abstraction layer exists or is intended.
+- **Platform**: Win32 only (Areole, DXGI, PDH, ETW, WMI, Task Scheduler COM API). No cross-platform abstraction layer exists or is intended.
 - **Toolchain**: C++20, built with CMake (≥3.20) using MinGW-w64 GCC, targeting both MSYS2 `MINGW64` and `UCRT64` environments.
 - **Output**: a single statically-linked `kestrel.exe`. No installer is required, no kernel driver is installed, no background service runs.
 - **Process model**: single process, single window class with two `HWND`s (settings window + overlay). No IPC framework.
@@ -51,9 +51,9 @@ Source files use a flat, non-hierarchical layout with a `_bi` suffix on most mod
 ### UI / rendering
 | Module | Responsibility |
 |---|---|
-| `init_d2d1_bi`, `init_dwrite_bi` | Direct2D and DirectWrite device/resource setup. |
-| `draw_batteryinfo_bi` | Draws the main settings window's tabs (Battery Info, Settings, Capture, Appearance, About). |
-| `overlay_bi` | Layered click-through HWND. Direct2D draws to a DC for UpdateLayeredWindow. A single text row prefers the software DC with a default-device fallback. Hidden and unchanged frames skip presentation. Device loss clears the text and geometry caches. |
+| `canvas_bi` | Areole draws into a 32-bit surface. Clipped views translate and scale logical coordinates. A shared glyph cache uses Windows fonts, with symbol and Simplified Chinese fallbacks. |
+| `draw_batteryinfo_bi` | Overview, Overlay, Recordings, Settings and About. The sidebar switches to tabs below 780 logical pixels. The main window presents its buffer in one blit. |
+| `overlay_bi` | Renders the same panel in the editor and directly into the click-through window's premultiplied bitmap for UpdateLayeredWindow. Skips presentation for hidden and unchanged frames. |
 | `hud_bi` | Timestamped 24-second series, gaps, extrema, row order, shared graph scales and column widths for the preview and the overlay. |
 | `dpi_bi` | Per-monitor DPI scaling helper. |
 | `tray_icon_bi` | System tray icon lifecycle, including recovery after Explorer restarts. |
@@ -104,7 +104,7 @@ All are raw Win32 `CreateThread` (not `std::thread`), synchronized with `CRITICA
 
 ## 6. Build & CI/CD
 
-- **Build**: CMake ≥3.20, C++20, GCC via MinGW-w64. Both `MINGW64` and `UCRT64` MSYS2 environments are built in CI. A precompiled header (`include/pch.h.in`) speeds up compilation. `app.rc` is compiled separately via `windres`. The binary statically links `libgcc`/`libstdc++`/`libwinpthread` for a dependency-free portable executable.
+- **Build**: CMake ≥3.20, C++20 and the vendored C89 subset of Areole, GCC via MinGW-w64. Both `MINGW64` and `UCRT64` MSYS2 environments are built in CI. A precompiled header (`include/pch.h.in`) speeds up compilation. `app.rc` is compiled separately via `windres`. The binary statically links `libgcc`/`libstdc++`/`libwinpthread` for a dependency-free portable executable.
 - The `KESTREL_BUILD_TESTS` option adds `kestrel_tests` and `capture_tests` with Catch2 pinned through FetchContent. The capture boundary tests use isolated file and logging stubs.
 - **CI** (`.github/workflows/ci.yml`), on `windows-latest`, matrixed over MinGW64/UCRT64:
   - `version-consistency` — cross-checks the version number across `CMakeLists.txt`, `app_identity_bi.h`, and `app.manifest`.
@@ -142,6 +142,7 @@ Catch2 unit tests live in `tests/*.cpp`, built only when `KESTREL_BUILD_TESTS=ON
 - `test_frame_stats.cpp`, `test_frame_stats_boundaries.cpp` — FPS/percentile statistics and edge cases.
 - `test_capture_boundaries.cpp` — capture session edge cases (frame/time limits).
 - `test_csv.cpp`, `test_csv_boundaries.cpp` — CSV read/write.
+- `test_canvas.cpp` covers clipped drawing on padded surfaces, DPI scaling and localized text.
 - `test_hud_series.cpp`, `test_hud_layout.cpp`, `test_hud_metric_order.cpp` cover timestamped graphs, layout and ordering.
 - `test_languages.cpp` exercises embedded resources and repeated switches. `test_i18n_format.cpp` checks format compatibility.
 - `test_comparison.cpp` covers normalization, energy, missing values and signed differences.
