@@ -25,7 +25,7 @@ Kestrel is a native Windows desktop overlay/HUD application written in C++20. It
 | `packaging/` | Distribution manifests: `winget/`, `scoop/`, `chocolatey/`, `msix/`. |
 | `.github/workflows/` | `ci.yml` (build/test/lint matrix), `release.yml` (tag-gated signed release pipeline). |
 | `assets/` | Icon/logo source assets consumed by the resource compiler and packaging. |
-| `lang/` | `example.lang` — i18n string-table template. `zh.lang` — Simplified Chinese. |
+| `lang/` | English template, Russian and Simplified Chinese packs. `tools/check_languages.py` checks keys and format arguments. |
 
 ### Naming convention
 
@@ -53,19 +53,20 @@ Source files use a flat, non-hierarchical layout with a `_bi` suffix on most mod
 |---|---|
 | `init_d2d1_bi`, `init_dwrite_bi` | Direct2D and DirectWrite device/resource setup. |
 | `draw_batteryinfo_bi` | Draws the main settings window's tabs (Battery Info, Settings, Capture, Appearance, About). |
-| `overlay_bi` | The always-on-top, click-through, per-pixel-alpha HUD overlay window — a separate `HWND` (`APP_OVERLAY_CLASS`) from the settings window, in the same process. |
-| `hud_bi` | Metric/series data model backing the overlay (rolling graph history, per-metric availability/visibility flags; see `hud_metric_bi metrics[HUD_M_COUNT]` in `include/hud_bi.h`). |
+| `overlay_bi` | Layered click-through HWND. Direct2D draws to a DC for UpdateLayeredWindow. A single text row prefers the software DC with a default-device fallback. Hidden and unchanged frames skip presentation. Device loss clears the text and geometry caches. |
+| `hud_bi` | Timestamped 24-second series, gaps, extrema, row order, shared graph scales and column widths for the preview and the overlay. |
 | `dpi_bi` | Per-monitor DPI scaling helper. |
 | `tray_icon_bi` | System tray icon lifecycle, including recovery after Explorer restarts. |
 | `hotkey_manager_bi` | Global hotkey registration. |
-| `i18n_bi` | String-table localization backed by `lang/*.lang`. |
+| `i18n_bi` | English fallback strings, Windows UI preferences, reloadable RCDATA packs and optional external translations. Refresh UI text after each load. |
 
 ### Data / capture engine
 | Module | Responsibility |
 |---|---|
 | `etw_bi` | Owns the ETW real-time trace session (DXGI/D3D9/DXGKRNL providers), a dedicated consumer thread, and a frame ring buffer drained by the UI thread. |
 | `frame_stats_bi` | Statistical aggregation (1%/0.1% low FPS via percentile of raw frame intervals). |
-| `capture_bi`, `capture_manager_bi` | Recording a capture session: accumulates frames and power/battery samples, finalizes asynchronously on a background thread, writes CSVs, maintains run history (`index.csv`). |
+| `capture_bi`, `capture_manager_bi` | A capture owns its target and optional deadline. The worker finalizes the full frame series and saves CSV files and index.csv. |
+| `capture_compare_bi` | Derives optional A/B metrics from saved summaries. Missing inputs propagate through signed differences. |
 | `resource_usage_bi` | CPU/GPU/RAM/disk/network sampling via PDH performance counters, WMI, `GlobalMemoryStatusEx`, DXGI adapter enumeration; runs its own background sampler thread. |
 | `gpu_sensor_bi`, `mahm_sensor_bi` | GPU temperature/adapter querying (WDDM) and optional CPU temperature read from MSI Afterburner's shared-memory block, falling back to ACPI thermal zone. |
 | `BatteryInfo` | Battery chemistry/capacity/rate/cycle-count via `IOCTL_BATTERY_*` and WMI `BatteryCycleCount`. |
@@ -74,7 +75,7 @@ Source files use a flat, non-hierarchical layout with a `_bi` suffix on most mod
 | Module | Responsibility |
 |---|---|
 | `paths_bi` | Resolves `%APPDATA%\Kestrel\` as the single data directory; UTF-8/UTF-16 conversion helpers. |
-| `settings_bi` | INI-based settings persistence (`settings.ini`), per-application profiles keyed by executable name, JSON import/export. |
+| `settings_bi` | Stores INI and JSON data. Executable profiles override presentation settings only. Global defaults are populated before switching profiles. |
 | `logger_bi` | File logger (`kestrel.log`). |
 | `autostart_bi` | "Start with Windows" integration via a `Run` registry value (normal) or a Task Scheduler task at `TASK_RUNLEVEL_HIGHEST` (elevated autostart). |
 | `update_bi` | Self-updater: checks GitHub Releases over HTTPS (WinHTTP), downloads, verifies, stages, and atomically swaps the running executable, with rollback. |
@@ -104,7 +105,7 @@ All are raw Win32 `CreateThread` (not `std::thread`), synchronized with `CRITICA
 ## 6. Build & CI/CD
 
 - **Build**: CMake ≥3.20, C++20, GCC via MinGW-w64. Both `MINGW64` and `UCRT64` MSYS2 environments are built in CI. A precompiled header (`include/pch.h.in`) speeds up compilation. `app.rc` is compiled separately via `windres`. The binary statically links `libgcc`/`libstdc++`/`libwinpthread` for a dependency-free portable executable.
-- **Tests**: optional `kestrel_tests` target (`KESTREL_BUILD_TESTS` CMake option) using Catch2, fetched via `FetchContent` at a pinned commit. It links a subset of production `.cpp` files directly (e.g. `hud_bi.cpp`, `frame_stats_bi.cpp`).
+- The `KESTREL_BUILD_TESTS` option adds `kestrel_tests` and `capture_tests` with Catch2 pinned through FetchContent. The capture boundary tests use isolated file and logging stubs.
 - **CI** (`.github/workflows/ci.yml`), on `windows-latest`, matrixed over MinGW64/UCRT64:
   - `version-consistency` — cross-checks the version number across `CMakeLists.txt`, `app_identity_bi.h`, and `app.manifest`.
   - `build` — configure/build, verify the artifact exists and its `ProductName` resource, build and run unit tests, full clean rebuild, optional Authenticode signing (secret-gated).
@@ -141,9 +142,11 @@ Catch2 unit tests live in `tests/*.cpp`, built only when `KESTREL_BUILD_TESTS=ON
 - `test_frame_stats.cpp`, `test_frame_stats_boundaries.cpp` — FPS/percentile statistics and edge cases.
 - `test_capture_boundaries.cpp` — capture session edge cases (frame/time limits).
 - `test_csv.cpp`, `test_csv_boundaries.cpp` — CSV read/write.
-- `test_hud_series.cpp` — HUD rolling-series data model.
+- `test_hud_series.cpp`, `test_hud_layout.cpp`, `test_hud_metric_order.cpp` cover timestamped graphs, layout and ordering.
+- `test_languages.cpp` exercises embedded resources and repeated switches. `test_i18n_format.cpp` checks format compatibility.
+- `test_comparison.cpp` covers normalization, energy, missing values and signed differences.
 
-Only pure-logic modules (e.g. `hud_bi.cpp`, `frame_stats_bi.cpp`) are linked into the test binary; UI/Win32/ETW code is not unit tested directly since it depends on live OS/hardware state. CI's structural checks — version consistency, style, static analysis, reproducible-asset diffing, and release artifact round-trip verification — serve as additional integration-level guardrails beyond the Catch2 suite.
+Live ETW, Win32 interaction, device loss and sensor accuracy still require Windows integration tests.
 
 ## 9. Extending Kestrel
 

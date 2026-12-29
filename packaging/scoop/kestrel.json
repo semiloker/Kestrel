@@ -1,12 +1,12 @@
 {
-    "version": "1.6.0",
+    "version": "1.7.0",
     "description": "Battery, system and frame-time overlay for Windows.",
     "homepage": "https://github.com/semiloker/Kestrel",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/semiloker/Kestrel/releases/download/v1.6.0/kestrel.exe#/kestrel.exe",
-            "hash": "1f5f5cf56d348adae4ac014bc678c705be01717a4c4d128b80a8f49fee29ed5e"
+            "url": "https://github.com/semiloker/Kestrel/releases/download/v1.7.0/kestrel.exe#/kestrel.exe",
+            "hash": "0000000000000000000000000000000000000000000000000000000000000000"
         }
     },
     "bin": "kestrel.exe",

@@ -4,6 +4,37 @@ Notable changes per release. Dates are the release tag dates; before 1.5.0 the
 commit messages were the only release notes, so those entries are summaries
 rather than complete lists.
 
+## 1.7.0 - Unreleased
+
+### Added
+
+- Built-in Russian, English and Simplified Chinese with a first-run picker
+  and live language switching in Appearance. The Chinese pack builds on
+  @Discover999's translation. Custom language files remain supported.
+- FPS-only preset, per-row label and range controls, and a profile menu for
+  selecting, copying and resetting per-game layouts.
+- Manual or timed recording for 30, 60 or 120 seconds. Compare two runs
+  from the local history, including stutters per minute, CPU energy,
+  frames per CPU Wh and battery draw. Existing CSV files stay unchanged.
+
+### Changed
+
+- HUD graphs use timestamped 24-second windows with gaps for missing data.
+  The live frame statistics window remains 20 seconds.
+- The overlay skips hidden and identical frames, reuses DirectWrite layouts
+  and graph paths, and prefers software rendering for a single text row.
+  A long capture's live low updates at most once a second while visible.
+- About identifies the measured process and ETW status. The GPU time estimate
+  uses the actual GPU sampling interval and checks the process ID.
+- ZIP and MSIX packages now use the translations inside the executable.
+
+### Fixed
+
+- Large fan and network readings, missing fan samples, duplicate battery
+  and network rows, and stale per-process extrema when switching games.
+- The preview and HUD now share graph scales, line order and column widths.
+- Starting a recording with the overlay off refreshes the target first.
+
 ## 1.6.0 - 2026-10-30
 
 ### Added
