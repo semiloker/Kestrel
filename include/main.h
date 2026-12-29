@@ -10,8 +10,7 @@
 
 #include "BatteryInfo.h"
 #include "battery_history_bi.h"
-#include "init_d2d1_bi.h"
-#include "init_dwrite_bi.h"
+#include "canvas_bi.h"
 #include "draw_batteryinfo_bi.h"
 #include "overlay_bi.h"
 #include "resource_usage_bi.h"
@@ -115,8 +114,8 @@ private:
     bool destroyed = false;
 
     std::unique_ptr<batteryinfo_bi> bi_bi;
-    std::unique_ptr<init_d2d1_bi> initd2d1_bi;
-    std::unique_ptr<init_dwrite_bi> initdwrite_bi;
+    window_buffer_bi buffer;
+    typography_bi typography;
     std::unique_ptr<draw_batteryinfo_bi> draw_bibi_bi;
     std::unique_ptr<overlay_bi> ov_bi;
     std::unique_ptr<etw_bi> etwTrace;

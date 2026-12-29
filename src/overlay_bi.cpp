@@ -7,22 +7,6 @@
 
 static const char OVERLAY_CLASS_NAME[] = APP_OVERLAY_CLASS;
 
-static std::wstring toWide(const std::string &s)
-{
-    if (s.empty())
-        return std::wstring();
-
-    // HUD strings are UTF-8 literals (the degree sign among them); decoding them
-    // as ANSI would split every multi-byte character into mojibake.
-    int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), NULL, 0);
-    if (len <= 0)
-        return std::wstring();
-
-    std::wstring out((size_t)len, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &out[0], len);
-    return out;
-}
-
 overlay_bi::overlay_bi() {}
 
 overlay_bi::~overlay_bi()
@@ -86,7 +70,7 @@ void overlay_bi::CreateOverlayWindow(HINSTANCE hInstance, HWND parentHwnd)
 
 void overlay_bi::DestroyOverlayWindow()
 {
-    releaseGraphics();
+    displayed.clear();
     releaseSurface();
 
     if (g_hwnd && IsWindow(g_hwnd))
@@ -142,7 +126,7 @@ void overlay_bi::setTargetWindow(HWND target)
         targetMonitor = monitor;
 }
 
-const D2D1_COLOR_F &overlay_bi::resolveColor(hud_color_bi c) const
+const ink_bi &overlay_bi::resolveColor(hud_color_bi c) const
 {
     switch (c)
     {
@@ -172,17 +156,17 @@ void overlay_bi::setScale(int percent)
     if (percent > 250)
         percent = 250;
 
-    clearCaches();
+    displayed.clear();
     hudScale = percent;
 
     float s = (float)percent / 100.0f;
 
     layout.padLeft = 9.0f * s;
     layout.padRight = 9.0f * s;
-    layout.padBottom = 16.0f * s;
-    layout.padTop = 16.0f * s;
+    layout.padBottom = 9.0f * s;
+    layout.padTop = 9.0f * s;
     layout.lineHeight = 16.4f * s;
-    layout.cornerRadius = 10.0f * s;
+    layout.cornerRadius = 5.0f * s;
     layout.graphHeight = 50.6f * s;
     layout.graphGap = 13.0f * s;
     layout.charAdvance = (223.0f / (float)HUD_MIN_COLUMNS) * s;
@@ -191,229 +175,10 @@ void overlay_bi::setScale(int percent)
     layout.graphStroke = 1.0f * s;
     layout.gridStroke = 1.0f * s;
 
-    if (pBrush)
-    {
-        pBrush->Release();
-        pBrush = nullptr;
-    }
-    if (pTextFormat)
-    {
-        pTextFormat->Release();
-        pTextFormat = nullptr;
-    }
-    if (pRT)
-    {
-        pRT->Release();
-        pRT = nullptr;
-    }
-
     releaseSurface();
 
     traceRenders = 4;
     log_bi::write("overlay scale set to %d%%", hudScale);
-}
-
-bool overlay_bi::ensureGraphics(bool compact)
-{
-    if (pRT && compactTarget != compact)
-        releaseGraphics();
-    if (!pFactory)
-    {
-        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &pFactory)) || !pFactory)
-        {
-            pFactory = nullptr;
-            return false;
-        }
-    }
-
-    if (!pDWrite)
-    {
-        HRESULT hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
-                                         __uuidof(IDWriteFactory),
-                                         reinterpret_cast<IUnknown **>(&pDWrite));
-        if (FAILED(hr) || !pDWrite)
-        {
-            pDWrite = nullptr;
-            return false;
-        }
-    }
-
-    if (!setupFont())
-        return false;
-
-    if (!pRT)
-    {
-        D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
-            compact ? D2D1_RENDER_TARGET_TYPE_SOFTWARE : D2D1_RENDER_TARGET_TYPE_DEFAULT,
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
-            96.0f, 96.0f,
-            D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE,
-            D2D1_FEATURE_LEVEL_DEFAULT);
-
-        HRESULT result = pFactory->CreateDCRenderTarget(&props, &pRT);
-        if (FAILED(result) && compact)
-        {
-            props.type = D2D1_RENDER_TARGET_TYPE_DEFAULT;
-            result = pFactory->CreateDCRenderTarget(&props, &pRT);
-        }
-        if (FAILED(result) || !pRT)
-        {
-            pRT = nullptr;
-            return false;
-        }
-        compactTarget = compact;
-
-        pRT->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        pRT->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    }
-
-    return true;
-}
-
-bool overlay_bi::setupFont()
-{
-    if (pTextFormat)
-        return true;
-
-    if (!pDWrite)
-        return false;
-
-    IDWriteFontCollection *collection = nullptr;
-    if (FAILED(pDWrite->GetSystemFontCollection(&collection, FALSE)) || !collection)
-        return false;
-
-    const wchar_t *candidates[] = {L"Cascadia Mono", L"Consolas", L"Courier New"};
-
-    IDWriteFont *font = nullptr;
-    const wchar_t *chosenFamily = nullptr;
-
-    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]) && !font; ++i)
-    {
-        UINT32 index = 0;
-        BOOL exists = FALSE;
-
-        if (FAILED(collection->FindFamilyName(candidates[i], &index, &exists)) || !exists)
-            continue;
-
-        IDWriteFontFamily *family = nullptr;
-        if (FAILED(collection->GetFontFamily(index, &family)) || !family)
-            continue;
-
-        if (SUCCEEDED(family->GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL,
-                                                   DWRITE_FONT_STRETCH_NORMAL,
-                                                   DWRITE_FONT_STYLE_NORMAL,
-                                                   &font)) &&
-            font)
-        {
-            chosenFamily = candidates[i];
-        }
-
-        family->Release();
-    }
-
-    if (!font || !chosenFamily)
-    {
-        collection->Release();
-        return false;
-    }
-
-    float ascentPx = 0.0f;
-
-    IDWriteFontFace *face = nullptr;
-    if (SUCCEEDED(font->CreateFontFace(&face)) && face)
-    {
-        DWRITE_FONT_METRICS fm;
-        face->GetMetrics(&fm);
-
-        UINT32 codepoint = (UINT32)L'0';
-        UINT16 glyph = 0;
-        DWRITE_GLYPH_METRICS gm;
-
-        if (fm.designUnitsPerEm > 0 &&
-            SUCCEEDED(face->GetGlyphIndices(&codepoint, 1, &glyph)) &&
-            SUCCEEDED(face->GetDesignGlyphMetrics(&glyph, 1, &gm, FALSE)) &&
-            gm.advanceWidth > 0)
-        {
-            float upem = (float)fm.designUnitsPerEm;
-            fontSize = layout.charAdvance * upem / (float)gm.advanceWidth;
-
-            glyphTopOffset = ((float)fm.ascent - (float)fm.capHeight) * fontSize / upem;
-            ascentPx = (float)fm.ascent * fontSize / upem;
-            capHeightPx = (float)fm.capHeight * fontSize / upem;
-        }
-
-        face->Release();
-    }
-
-    HRESULT hr = pDWrite->CreateTextFormat(
-        chosenFamily, NULL,
-        DWRITE_FONT_WEIGHT_NORMAL,
-        DWRITE_FONT_STYLE_NORMAL,
-        DWRITE_FONT_STRETCH_NORMAL,
-        fontSize, L"en-us", &pTextFormat);
-
-    font->Release();
-    collection->Release();
-
-    if (FAILED(hr) || !pTextFormat)
-    {
-        pTextFormat = nullptr;
-        return false;
-    }
-
-    pTextFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-    pTextFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-    pTextFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-
-    if (ascentPx > 0.0f)
-        pTextFormat->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,
-                                    layout.lineHeight, ascentPx);
-
-    return true;
-}
-
-void overlay_bi::clearCaches()
-{
-    displayed.clear();
-    for (auto &item : textCache)
-        item.second->Release();
-    textCache.clear();
-    for (auto &curve : curves)
-    {
-        if (curve.path)
-            curve.path->Release();
-        curve = {};
-    }
-}
-
-void overlay_bi::releaseGraphics()
-{
-    clearCaches();
-    if (pBrush)
-    {
-        pBrush->Release();
-        pBrush = nullptr;
-    }
-    if (pTextFormat)
-    {
-        pTextFormat->Release();
-        pTextFormat = nullptr;
-    }
-    if (pRT)
-    {
-        pRT->Release();
-        pRT = nullptr;
-    }
-    if (pDWrite)
-    {
-        pDWrite->Release();
-        pDWrite = nullptr;
-    }
-    if (pFactory)
-    {
-        pFactory->Release();
-        pFactory = nullptr;
-    }
 }
 
 bool overlay_bi::ensureSurface(int width, int height)
@@ -497,196 +262,83 @@ void overlay_bi::releaseSurface()
     panelH = 0;
 }
 
-void overlay_bi::drawLine(const std::string &text, float startColumn, float y, const D2D1_COLOR_F &color)
-{
-    if (text.empty() || !pTextFormat || !pBrush)
-        return;
-
-    float advance = layout.charAdvance;
-
-    // Cells consumed so far. Bracket runs are ASCII, so splitting on '[' / ']'
-    // never lands inside a multi-byte sequence.
-    size_t cell = 0;
-    size_t i = 0;
-    while (i < text.size())
-    {
-        bool isBracket = (text[i] == '[' || text[i] == ']');
-
-        size_t j = i;
-        while (j < text.size() && ((text[j] == '[' || text[j] == ']') == isBracket))
-            ++j;
-
-        std::string chunk = text.substr(i, j - i);
-        float x = layout.padLeft + (startColumn + (float)cell) * advance;
-        cell += hud_display_width(chunk);
-
-        pBrush->SetColor(isBracket ? theme.bracket : color);
-
-        auto it = textCache.find(chunk);
-        IDWriteTextLayout *run = nullptr;
-        if (it != textCache.end())
-            run = it->second;
-        else
-        {
-            std::wstring wide = toWide(chunk);
-            if (FAILED(pDWrite->CreateTextLayout(wide.c_str(), (UINT32)wide.size(), pTextFormat,
-                                                 4096.0f, layout.lineHeight, &run)))
-                return;
-            // Dynamic numeric values must not cause unbounded growth.
-            if (textCache.size() >= 192)
-            {
-                for (auto &item : textCache)
-                    item.second->Release();
-                textCache.clear();
-            }
-            textCache.emplace(chunk, run);
-        }
-        pRT->DrawTextLayout(D2D1::Point2F(x, y), run, pBrush);
-
-        i = j;
-    }
-}
-
-void overlay_bi::drawSeries(int index, const hud_series_bi &series, double scaleMax,
-                            float top, float axisY, const D2D1_COLOR_F &color)
-{
-    size_t n = series.size();
-    if (n < 2 || !pFactory || !pBrush)
-        return;
-
-    float left = layout.padLeft;
-    float right = curPanelW - layout.padRight;
-    float height = axisY - top;
-
-    auto &curve = curves[index];
-    if (curve.path && curve.revision == series.revision() && curve.top == top &&
-        curve.axis == axisY && curve.right == right && curve.scale == scaleMax)
-    {
-        pBrush->SetColor(color);
-        pRT->DrawGeometry(curve.path, pBrush, layout.graphStroke);
-        return;
-    }
-    ID2D1PathGeometry *geometry = nullptr;
-    if (FAILED(pFactory->CreatePathGeometry(&geometry)) || !geometry)
-        return;
-
-    ID2D1GeometrySink *sink = nullptr;
-    if (FAILED(geometry->Open(&sink)) || !sink)
-    {
-        geometry->Release();
-        return;
-    }
-
-    for (size_t i = 0; i < n; ++i)
-    {
-        double v = series.at(i);
-        // Slower sensors often hold a value over several display ticks.
-        // Keep both ends of each plateau and every point bordering a gap.
-        if (series.connected(i) && series.connected(i + 1) &&
-            v == series.at(i - 1) && v == series.at(i + 1))
-            continue;
-        if (v < 0.0)
-            v = 0.0;
-
-        float x = left + series.position(i) * (right - left);
-        float y = axisY - (float)(v / scaleMax) * height;
-
-        D2D1_POINT_2F pt = D2D1::Point2F(x, y);
-
-        if (!series.connected(i))
-        {
-            if (i)
-                sink->EndFigure(D2D1_FIGURE_END_OPEN);
-            sink->BeginFigure(pt, D2D1_FIGURE_BEGIN_HOLLOW);
-        }
-        else
-            sink->AddLine(pt);
-    }
-
-    sink->EndFigure(D2D1_FIGURE_END_OPEN);
-    HRESULT hr = sink->Close();
-    sink->Release();
-    if (FAILED(hr))
-    {
-        geometry->Release();
-        return;
-    }
-    if (curve.path)
-        curve.path->Release();
-    curve = {series.revision(), right, top, axisY, scaleMax, geometry};
-    pBrush->SetColor(color);
-    pRT->DrawGeometry(geometry, pBrush, layout.graphStroke);
-}
-
 float overlay_bi::measureLayout(const std::vector<hud_element_bi> &elements) const
 {
     float y = layout.padTop;
-    bool lastWasGraph = false;
-
-    for (size_t i = 0; i < elements.size(); ++i)
-    {
-        if (elements[i].kind == HUD_EL_ROW)
-        {
-            y += layout.lineHeight;
-            lastWasGraph = false;
-        }
-        else
-        {
-            y += layout.graphTopNudge + layout.graphHeight * graphHeightMultiplier + layout.graphGap;
-            lastWasGraph = true;
-        }
-    }
-
-    if (lastWasGraph)
-    {
+    for (const auto &el : elements)
+        y += el.kind == HUD_EL_ROW ? layout.lineHeight :
+             layout.graphTopNudge + layout.graphHeight * graphHeightMultiplier + layout.graphGap;
+    if (!elements.empty() && elements.back().kind == HUD_EL_GRAPH)
         y -= layout.graphGap;
-    }
-    else if (!elements.empty() && capHeightPx > 0.0f)
-    {
-        // A row advances by a full line box, but its ink stops at the baseline.
-        // Measuring to the box bottom padded the panel with the line's descent
-        // slack on top of padBottom, so the gap under the last row read several
-        // pixels deeper than the one above the first. Trim back to the baseline
-        // and both edges get exactly padTop / padBottom.
-        y -= (layout.lineHeight - capHeightPx);
-    }
-
     return y;
 }
 
-void overlay_bi::drawOneGraph(hud_graph_id_bi group, float top, float axisY)
+void overlay_bi::paintPanel(canvas_bi &canvas, const std::vector<hud_element_bi> &elements)
 {
-    float left = layout.padLeft;
-    float right = curPanelW - layout.padRight;
-
-    int divisions = layout.gridDivisions > 0 ? layout.gridDivisions : 1;
-    float span = (right - left) - 1.0f;
-    float stepX = span / (float)divisions;
-
-    for (int i = 0; i <= divisions; ++i)
+    int columns = hud.columnsFor(elements);
+    float width = layout.panelWidthFor(columns);
+    float left = layout.padLeft, right = width - layout.padRight;
+    canvas.fill({0, 0, width, measureLayout(elements) + layout.padBottom},
+                layout.cornerRadius, theme.panel);
+    float y = layout.padTop;
+    for (const auto &el : elements)
     {
-        bool isEdge = (i == 0 || i == divisions);
+        if (el.kind == HUD_EL_ROW)
+        {
+            canvas.hudText(left, y, layout.lineHeight, layout.charAdvance, el.row.left, resolveColor(el.row.color));
+            float x = right - layout.charAdvance * hud_display_width(el.row.right);
+            canvas.hudText((std::max)(x, left), y, layout.lineHeight, layout.charAdvance, el.row.right, theme.bracket);
+            y += layout.lineHeight;
+            continue;
+        }
 
-        float x = left + 0.5f + (float)i * stepX;
+        float top = y + layout.graphTopNudge;
+        float height = layout.graphHeight * graphHeightMultiplier;
+        float bottom = top + height;
+        for (int i = 0; i <= layout.gridDivisions; ++i)
+        {
+            float x = left + (right - left - 1) * i / layout.gridDivisions;
+            canvas.line(x, top, x, bottom, layout.gridStroke, theme.grid);
+        }
+        canvas.line(left, bottom, right, bottom, layout.axisStroke, theme.axis);
+        double ceiling = hud.graphScale(el.graph);
+        for (int i = HUD_M_COUNT - 1; i >= 0; --i)
+        {
+            const auto &metric = hud.metrics[i];
+            const auto &series = metric.series;
+            if (metric.graph != el.graph || !metric.show || !metric.graphed || !metric.available ||
+                series.size() < 2 || ceiling <= 0)
+                continue;
 
-        pBrush->SetColor(isEdge ? theme.axis : theme.grid);
-        pRT->DrawLine(D2D1::Point2F(x, top),
-                      D2D1::Point2F(x, axisY),
-                      pBrush, layout.gridStroke);
-    }
-
-    pBrush->SetColor(theme.axis);
-    pRT->DrawLine(D2D1::Point2F(left, axisY),
-                  D2D1::Point2F(right, axisY),
-                  pBrush, layout.axisStroke);
-
-    double scaleMax = hud.graphScale(group);
-
-    for (int i = HUD_M_COUNT - 1; i >= 0; --i)
-    {
-        const hud_metric_bi &m = hud.metrics[i];
-        if (m.graph == group && m.show && m.graphed && m.available)
-            drawSeries(i, m.series, scaleMax, top, axisY, resolveColor(m.color));
+            auto &curve = curves[i];
+            if (curve.revision != series.revision() || curve.width != right - left ||
+                curve.height != height || curve.ceiling != ceiling)
+            {
+                curve.points.clear();
+                for (size_t j = 0; j < series.size(); ++j)
+                {
+                    double value = series.at(j);
+                    if (series.connected(j) && series.connected(j + 1) &&
+                        value == series.at(j - 1) && value == series.at(j + 1))
+                        continue;
+                    curve.points.push_back({series.position(j) * (right - left),
+                        (float)std::clamp(value / ceiling, 0.0, 1.0) * height, series.connected(j)});
+                }
+                curve.revision = series.revision();
+                curve.width = right - left;
+                curve.height = height;
+                curve.ceiling = ceiling;
+            }
+            for (size_t j = 1; j < curve.points.size(); ++j)
+            {
+                const auto &a = curve.points[j - 1];
+                const auto &b = curve.points[j];
+                if (b.join)
+                    canvas.line(left + a.x, bottom - a.y, left + b.x, bottom - b.y,
+                                layout.graphStroke, resolveColor(metric.color));
+            }
+        }
+        y = bottom + layout.graphGap;
     }
 }
 
@@ -719,16 +371,6 @@ void overlay_bi::Render()
         return;
     }
 
-    // A small text-only DC costs less to rasterize locally than to read
-    // back from the GPU. Let Direct2D choose the device for larger panels.
-    bool compact = elements.size() == 1 && elements.front().kind == HUD_EL_ROW;
-    if (!ensureGraphics(compact))
-    {
-        if (trace)
-            log_bi::write("overlay trace: ensureGraphics failed");
-        return;
-    }
-
     int columns = hud.columnsFor(elements);
 
     curPanelW = layout.panelWidthFor(columns);
@@ -738,8 +380,7 @@ void overlay_bi::Render()
     int h = (int)(curPanelH + 0.5f);
 
     if (trace)
-        log_bi::write("overlay trace: scale=%d cols=%d panel=%dx%d font=%.2f", hudScale, columns,
-                      w, h, fontSize);
+        log_bi::write("overlay trace: scale=%d cols=%d panel=%dx%d", hudScale, columns, w, h);
 
     RECT bounds = {
         0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
@@ -787,84 +428,28 @@ void overlay_bi::Render()
         return;
     }
 
-    RECT rc = {0, 0, panelW, panelH};
-    HRESULT bindHr = pRT->BindDC(memDC, &rc);
-    if (FAILED(bindHr))
-    {
-        if (trace)
-            log_bi::write("overlay trace: BindDC failed 0x%08lX", (unsigned long)bindHr);
-        return;
-    }
-
-    if (!pBrush)
-    {
-        if (FAILED(pRT->CreateSolidColorBrush(theme.white, &pBrush)) || !pBrush)
-        {
-            pBrush = nullptr;
-            if (trace)
-                log_bi::write("overlay trace: CreateSolidColorBrush failed");
-            return;
-        }
-    }
-
-    pRT->BeginDraw();
-    pRT->SetTransform(D2D1::Matrix3x2F::Identity());
-    pRT->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
-
-    pBrush->SetColor(theme.panel);
-
-    D2D1_ROUNDED_RECT panelRect = {
-        D2D1::RectF(0.0f, 0.0f, (float)panelW, (float)panelH),
-        layout.cornerRadius,
-        layout.cornerRadius};
-
-    pRT->FillRoundedRectangle(&panelRect, pBrush);
-
-    float y = layout.padTop;
-
-    for (size_t i = 0; i < elements.size(); ++i)
-    {
-        const hud_element_bi &el = elements[i];
-
-        if (el.kind == HUD_EL_ROW)
-        {
-            const D2D1_COLOR_F &rowColor = resolveColor(el.row.color);
-            float textY = y - glyphTopOffset;
-
-            drawLine(el.row.left, 0.0f, textY, rowColor);
-
-            if (!el.row.right.empty())
-            {
-                float column = (float)columns - (float)hud_display_width(el.row.right);
-                if (column < 0.0f)
-                    column = 0.0f;
-
-                drawLine(el.row.right, column, textY, rowColor);
-            }
-
-            y += layout.lineHeight;
-        }
-        else
-        {
-            float top = y + layout.graphTopNudge;
-            float axisY = top + layout.graphHeight * graphHeightMultiplier;
-
-            drawOneGraph(el.graph, top, axisY);
-
-            y = axisY + layout.graphGap;
-        }
-    }
-
-    HRESULT endHr = pRT->EndDraw();
-    if (FAILED(endHr))
-    {
-        if (trace)
-            log_bi::write("overlay trace: EndDraw failed 0x%08lX", (unsigned long)endHr);
-        releaseGraphics();
-        return;
-    }
-
+    // Areole paints straight into the top-down DIB. The Windows compositor
+    // expects premultiplied BGRA. Covered text stays opaque while the black
+    // backdrop transmits some of the game. Pixels outside the corners stay clear.
     GdiFlush();
+    auto *bits = static_cast<ar_u32 *>(dibBits);
+    canvas_bi canvas({bits, w, h, surfaceW}, 1);
+    for (int y = 0; y < h; ++y)
+        std::fill_n(bits + y * surfaceW, w, 0u);
+    paintPanel(canvas, elements);
+    for (int y = 0; y < h; ++y)
+    {
+        auto *row = bits + y * surfaceW;
+        for (int x = 0; x < w; ++x)
+        {
+            if (row[x])
+            {
+                unsigned value = row[x] & 255u;
+                unsigned alpha = 216 + (39 * value + 127) / 255;
+                row[x] = (row[x] & 0xFFFFFFu) | (alpha << 24);
+            }
+        }
+    }
 
     POINT ptSrc = {0, 0};
     SIZE size = {panelW, panelH};

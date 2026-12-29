@@ -850,7 +850,7 @@ void settings_bi::applyTo(resource_usage_bi *ru, overlay_bi *ov,
     if (draw)
     {
         int loadedTheme = getInt("ui.theme", -1);
-        if (loadedTheme >= 0 && loadedTheme < draw_batteryinfo_bi::THEME_COUNT)
+        if (loadedTheme >= 0)
             draw->setTheme(loadedTheme);
         else
             draw->setNightMode(getBool("ui.nightMode", draw->getNightMode()));
@@ -859,14 +859,6 @@ void settings_bi::applyTo(resource_usage_bi *ru, overlay_bi *ov,
         draw->userPreset[0] = getString("ui.userpreset1", draw->userPreset[0]);
         draw->userPreset[1] = getString("ui.userpreset2", draw->userPreset[1]);
         draw->userPreset[2] = getString("ui.userpreset3", draw->userPreset[2]);
-
-        const D2D1_COLOR_F &cur = draw->getAccentColor();
-        D2D1_COLOR_F accent;
-        accent.r = std::clamp(getFloat("ui.accent.r", cur.r), 0.0f, 1.0f);
-        accent.g = std::clamp(getFloat("ui.accent.g", cur.g), 0.0f, 1.0f);
-        accent.b = std::clamp(getFloat("ui.accent.b", cur.b), 0.0f, 1.0f);
-        accent.a = 1.0f;
-        draw->setAccentColor(accent);
     }
 }
 
@@ -983,12 +975,6 @@ void settings_bi::collectStateFrom(const resource_usage_bi *ru, const overlay_bi
     {
         setInt("ui.theme", draw->getTheme());
         setInt("ui.settingsGroup", draw->getSettingsGroup());
-
-        const D2D1_COLOR_F &accent = draw->getAccentColor();
-        setFloat("ui.accent.r", accent.r);
-        setFloat("ui.accent.g", accent.g);
-        setFloat("ui.accent.b", accent.b);
-
         setString("ui.userpreset1", draw->userPreset[0]);
         setString("ui.userpreset2", draw->userPreset[1]);
         setString("ui.userpreset3", draw->userPreset[2]);

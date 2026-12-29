@@ -1,15 +1,12 @@
 #ifndef DRAW_BATTERYINFO_H
 #define DRAW_BATTERYINFO_H
 
-#include <d2d1.h>
+#include "canvas_bi.h"
 #include <string>
 #include <vector>
-#include <tuple>
-#include <unordered_map>
 
 #include "BatteryInfo.h"
 #include "capture_bi.h"
-#include "init_dwrite_bi.h"
 #include "overlay_bi.h"
 #include "resource_usage_bi.h"
 
@@ -17,7 +14,7 @@ class draw_batteryinfo_bi
 {
 public:
     draw_batteryinfo_bi();
-    ~draw_batteryinfo_bi();
+    ~draw_batteryinfo_bi() = default;
 
     draw_batteryinfo_bi(const draw_batteryinfo_bi &) = delete;
     draw_batteryinfo_bi &operator=(const draw_batteryinfo_bi &) = delete;
@@ -36,6 +33,9 @@ public:
     {
         HIT_NONE = 0,
         HIT_TAB,
+        HIT_SHORTCUT,
+        HIT_EDITOR,
+        HIT_BEHAVIOR,
         HIT_TOGGLE,
         HIT_ROW_CHIP,
         HIT_GRAPH_CHIP,
@@ -45,7 +45,6 @@ public:
         HIT_RAIL,
         HIT_PRESET,
         HIT_THEME,
-        HIT_ACCENT,
         HIT_CORNER,
         HIT_MARGIN,
         HIT_REFRESH,
@@ -55,6 +54,7 @@ public:
         HIT_AUTOHIDE,
         HIT_CAPTURE_RUN,
         HIT_DURATION,
+        HIT_COMPARE_MODE,
         HIT_COMPARE_A,
         HIT_COMPARE_B,
         HIT_USERPRESET_APPLY,
@@ -141,7 +141,6 @@ public:
     {
         bool handled = false;
         bool needsSave = false;
-        bool needsBrushRebuild = false;
         bool toggledAutostart = false;
         bool toggledAdmin = false;
         bool refreshChanged = false;
@@ -150,13 +149,14 @@ public:
 
     struct hit_bi
     {
-        D2D1_RECT_F rect;
+        rect_bi rect;
         int kind;
         int index;
         bool *state;
     };
 
     void setTab(selected_option tab);
+    bool backToOverlay();
     void profileChanged(const std::string &name, const std::string &game)
     {
         editingProfile = name;
@@ -166,22 +166,21 @@ public:
     void clampScroll();
     void scrollBy(float amount);
 
-    bool initBrush(ID2D1HwndRenderTarget *pRT);
-    bool updateBrushes(ID2D1HwndRenderTarget *pRT);
-    bool clearBackground(ID2D1HwndRenderTarget *pRT);
-    void releaseDeviceResources();
+    void clearBackground(canvas_bi *target);
 
-    void drawBatteryTab(ID2D1HwndRenderTarget *pRT, init_dwrite_bi *dw, batteryinfo_bi *bi);
-    void drawSettingsTab(ID2D1HwndRenderTarget *pRT, init_dwrite_bi *dw,
+    void sampleOverview(const resource_usage_bi &ru);
+    void drawBatteryTab(canvas_bi *target, typography_bi *type, batteryinfo_bi *bi);
+    void drawSettingsTab(canvas_bi *target, typography_bi *type,
                          overlay_bi *ov, resource_usage_bi *ru, batteryinfo_bi *bi);
-    void drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite_bi *dw,
+    void drawCaptureTab(canvas_bi *target, typography_bi *type,
                         const capture_view_bi &cap);
-    float drawRunCard(init_dwrite_bi *dw, float L, float R, float y,
+    float drawRunCard(typography_bi *type, float L, float R, float y,
                       const capture_bi::summary_bi &s, const wchar_t *title);
-    void drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwrite_bi *dw, overlay_bi *ov);
-    void drawAboutTab(ID2D1HwndRenderTarget *pRT, init_dwrite_bi *dw, const diag_bi &diag,
+    void drawAppearanceTab(canvas_bi *target, typography_bi *type, overlay_bi *ov,
+                           resource_usage_bi *ru, batteryinfo_bi *bi);
+    void drawAboutTab(canvas_bi *target, typography_bi *type, const diag_bi &diag,
                       const update_view_bi &upd);
-    void drawTabBar(ID2D1HwndRenderTarget *pRT, init_dwrite_bi *dw);
+    void drawTabBar(canvas_bi *target, typography_bi *type, overlay_bi *ov);
 
     click_result_bi handleClick(POINT cursorPos, overlay_bi *ov,
                                 resource_usage_bi *ru, batteryinfo_bi *bi);
@@ -207,34 +206,13 @@ public:
     void endGraphHeightDrag() { graphHeightDragging = false; }
     bool isGraphHeightDragging() const { return graphHeightDragging; }
 
-    const D2D1_COLOR_F &getAccentColor() const { return accentColor; }
-    void setAccentColor(const D2D1_COLOR_F &c) { accentColor = c; }
-
     bool getNightMode() const { return nightMode; }
-    void setNightMode(bool on) { nightMode = on; }
+    void setNightMode(bool on) { setTheme(on ? THEME_DARK : THEME_LIGHT); }
 
-    enum theme_bi {
-        THEME_DARK = 0,
-        THEME_LIGHT,
-        THEME_NORD,
-        THEME_DRACULA,
-        THEME_GRUVBOX,
-        THEME_DEUTERANOPIA_DARK,
-        THEME_DEUTERANOPIA_LIGHT,
-        THEME_PROTANOPIA_DARK,
-        THEME_PROTANOPIA_LIGHT,
-        THEME_TRITANOPIA_DARK,
-        THEME_TRITANOPIA_LIGHT,
-        THEME_COUNT
-    };
-
+    enum theme_bi { THEME_DARK, THEME_LIGHT, THEME_COUNT };
     int getTheme() const { return themeIndex; }
-    // resetAccent=false re-applies the theme's palette without overwriting the
-    // user's chosen accent (used by brush rebuilds); true resets to the theme's
-    // default accent (used when the user actively picks a theme).
-    void setTheme(int index, bool resetAccent = true);
+    void setTheme(int index);
     static const wchar_t *themeName(int index);
-    bool themeIsNight(int index) const;
 
     int getSettingsGroup() const { return settingsGroup; }
     void setSettingsGroup(int g);
@@ -246,6 +224,7 @@ public:
     float compareOffset = 0;
     int duration = 0;
     std::string gameFilter;
+    bool comparing = false;
     std::string runA, runB, selectedRun;
     std::vector<std::string> renderedFiles;
 
@@ -261,25 +240,23 @@ public:
 
     float tabScroll[TAB_COUNT] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 
-    void clearLayoutCache();
-    void setDWriteFactory(IDWriteFactory *factory) { dwriteFactory = factory; }
 
     struct palette_bi
     {
-        D2D1_COLOR_F bg;
-        D2D1_COLOR_F surface;
-        D2D1_COLOR_F inset;
-        D2D1_COLOR_F border;
-        D2D1_COLOR_F borderStrong;
-        D2D1_COLOR_F text;
-        D2D1_COLOR_F muted;
-        D2D1_COLOR_F faint;
-        D2D1_COLOR_F disabled;
-        D2D1_COLOR_F trackOff;
-        D2D1_COLOR_F knob;
-        D2D1_COLOR_F ok;
-        D2D1_COLOR_F warn;
-        D2D1_COLOR_F bad;
+        ink_bi bg;
+        ink_bi surface;
+        ink_bi inset;
+        ink_bi border;
+        ink_bi borderStrong;
+        ink_bi text;
+        ink_bi muted;
+        ink_bi faint;
+        ink_bi disabled;
+        ink_bi trackOff;
+        ink_bi knob;
+        ink_bi ok;
+        ink_bi warn;
+        ink_bi bad;
     };
 
 private:
@@ -294,42 +271,49 @@ private:
         int metricId = -1;
     };
 
-    void fillR(float l, float t, float r, float b, const D2D1_COLOR_F &c);
-    void fillRR(float l, float t, float r, float b, float radius, const D2D1_COLOR_F &c);
+    void fillR(float l, float t, float r, float b, const ink_bi &c);
+    void fillRR(float l, float t, float r, float b, float radius, const ink_bi &c);
     void strokeRR(float l, float t, float r, float b, float radius,
-                  const D2D1_COLOR_F &c, float width);
-    void fillEl(float cx, float cy, float radius, const D2D1_COLOR_F &c);
-    void line(float x1, float y1, float x2, float y2, const D2D1_COLOR_F &c, float width);
-    void txt(IDWriteTextFormat *f, float l, float t, float r, float b,
-             const D2D1_COLOR_F &c, const std::wstring &s,
-             DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING,
+                  const ink_bi &c, float width);
+    void fillEl(float cx, float cy, float radius, const ink_bi &c);
+    void line(float x1, float y1, float x2, float y2, const ink_bi &c, float width);
+    void txt(font_bi f, float l, float t, float r, float b,
+             const ink_bi &c, const std::wstring &s,
+             align_bi align = align_bi::left,
              bool clip = false);
 
-    void bar(float l, float t, float w, float h, float fraction, const D2D1_COLOR_F &c);
+    void bar(float l, float t, float w, float h, float fraction, const ink_bi &c);
     void card(float l, float t, float r, float b);
-    void eyebrow(init_dwrite_bi *dw, float x, float y, const std::wstring &s);
-    void statCell(init_dwrite_bi *dw, float x, float y, float w,
+    void eyebrow(typography_bi *type, float x, float y, const std::wstring &s);
+    void statCell(typography_bi *type, float x, float y, float w,
                   const std::wstring &label, const std::wstring &value, bool missing);
     void toggle(float x, float y, bool on, bool dimmed);
-    void chip(init_dwrite_bi *dw, float x, float y, float w,
+    void chip(typography_bi *type, float x, float y, float w,
               const std::wstring &label, bool on, bool dimmed);
-    void button(init_dwrite_bi *dw, float x, float y, float w,
+    void button(typography_bi *type, float x, float y, float w,
                 const std::wstring &label, bool primary, bool hot);
     void logoMark(float x, float y, float size);
     void hoverRing(float l, float t, float r, float b, float radius);
     void hoverFill(float l, float t, float r, float b, float radius);
 
-    void pushHit(const D2D1_RECT_F &rect, int kind, int index, bool *state);
+    void pushHit(const rect_bi &rect, int kind, int index, bool *state);
     bool isHovered(int kind, int index) const;
     const hit_bi *findHit(POINT cursorPos) const;
 
-    void beginFrame(ID2D1HwndRenderTarget *pRT);
+    void beginFrame(canvas_bi *target);
     float contentLeft() const;
     float contentRight() const;
 
-    D2D1_COLOR_F accentText() const;
-    D2D1_COLOR_F tint(const D2D1_COLOR_F &c, float alpha) const;
-    const D2D1_COLOR_F &metricColor(int index) const;
+    ink_bi accentText() const;
+    ink_bi tint(const ink_bi &c, float alpha) const;
+    void navIcon(int page, float x, float y, ink_bi ink);
+    float sidebar() const;
+    float drawOverview(typography_bi *type, float left, float right, float y);
+    hud_series_bi overview[3];
+    float headerHeight = 78;
+    enum editor_page_bi { EDIT_LAYOUT, EDIT_METRICS, EDIT_SLOTS, EDIT_PREVIEW };
+    editor_page_bi editorPage = EDIT_LAYOUT;
+    bool behaviorOpen = false;
 
     int buildGroupRows(int group, overlay_bi *ov, resource_usage_bi *ru,
                        batteryinfo_bi *bi, std::vector<row_bi> &out) const;
@@ -340,20 +324,13 @@ private:
     void restoreRows(overlay_bi *ov, resource_usage_bi *ru, batteryinfo_bi *bi,
                      const std::vector<bool> &in) const;
 
-    void drawOverlayPreview(init_dwrite_bi *dw, overlay_bi *ov, resource_usage_bi *ru,
+    void drawOverlayPreview(typography_bi *type, overlay_bi *ov, resource_usage_bi *ru,
                             float l, float t, float r, float b);
-    D2D1_SIZE_F measureOverlayPanel(overlay_bi *ov) const;
-    void drawPanelText(init_dwrite_bi *dw, const std::string &text, float startColumn,
-                       float x, float y, float clipRight, const D2D1_COLOR_F &color,
-                       const D2D1_COLOR_F &bracketColor, float advance);
-    void drawPanelSeries(const hud_series_bi &series, double scaleMax,
-                         float left, float right, float top, float axisY,
-                         const D2D1_COLOR_F &color);
-    void drawFooter(init_dwrite_bi *dw, const std::wstring &text);
+    size_bi measureOverlayPanel(overlay_bi *ov) const;
+    void drawFooter(typography_bi *type, const std::wstring &text);
     void drawScrollbar();
 
-    D2D1_COLOR_F accentColor;
-    std::vector<D2D1_COLOR_F> colorPalette;
+    ink_bi accentColor;
     palette_bi pal;
     bool nightMode;
     int themeIndex = THEME_DARK;
@@ -368,15 +345,14 @@ private:
     mutable std::vector<hud_element_bi> panelScratch;
     float previewScale = 1.0f;
 
-    ID2D1HwndRenderTarget *rt = nullptr;
-    ID2D1SolidColorBrush *pBrush = nullptr;
+    canvas_bi *rt = nullptr;
 
     float viewWidth = 0.0f;
 
     int hoverKind = HIT_NONE;
     int hoverIndex = -1;
 
-    D2D1_RECT_F scrollThumbRect;
+    rect_bi scrollThumbRect{};
     float scrollTrackTop = 0.0f;
     float scrollTrackHeight = 0.0f;
     float scrollThumbHeight = 0.0f;
@@ -384,25 +360,11 @@ private:
     bool scrollActive = false;
     bool scrollDragging = false;
     bool graphHeightDragging = false;
-    D2D1_RECT_F graphSliderTrack = {0.0f, 0.0f, 0.0f, 0.0f};
+    rect_bi graphSliderTrack = {0.0f, 0.0f, 0.0f, 0.0f};
     float dragStartY = 0.0f;
     float dragStartOffset = 0.0f;
 
     std::vector<hit_bi> hits;
-
-    IDWriteFactory *dwriteFactory = nullptr;
-    typedef std::tuple<const std::wstring, IDWriteTextFormat*, float, float, DWRITE_TEXT_ALIGNMENT> LayoutKey;
-    struct LayoutHash {
-        size_t operator()(const LayoutKey &k) const {
-            size_t h = std::hash<std::wstring>()(std::get<0>(k));
-            h ^= (size_t)std::get<1>(k) * 0x9e3779b9;
-            h ^= (size_t)(std::get<2>(k) * 100.0f) * 0x9e3779b9;
-            h ^= (size_t)(std::get<3>(k) * 100.0f) * 0x9e3779b9;
-            h ^= std::get<4>(k) * 0x9e3779b9;
-            return h;
-        }
-    };
-    std::unordered_map<LayoutKey, IDWriteTextLayout*, LayoutHash> layoutCache;
 };
 
 #endif
