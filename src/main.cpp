@@ -756,9 +756,12 @@ void win_bi::ToggleCapture()
     }
 
     if (!stopping || captureMgr.active())
+    {
         captureMgr.toggle(etw_bi::processName(hudTargetPid), hudTargetPid);
+        captureLowValid = false;
+    }
     draw_bibi_bi->setTab(draw_batteryinfo_bi::CAPTURE);
-    if (ov_bi && ov_bi->show_on_screen_display)
+    if (ov_bi && (ov_bi->show_on_screen_display || captureMgr.active()))
         UpdateOverlayHud();
     InvalidateRect(hwnd, NULL, TRUE);
 }
@@ -931,6 +934,11 @@ void win_bi::collectFrames()
 
     frameStats.trimToWindow(now, 20.0);
 
+    ULONGLONG nowMs = GetTickCount64();
+    if (!ov_bi->hud.showLows || nowMs - lastStatsTick < 250 ||
+        ((!ov_bi->show_on_screen_display || ov_bi->overlayAutoHidden) && !IsWindowVisible(hwnd)))
+        return;
+    lastStatsTick = nowMs;
     ov_bi->hud.low1Valid = frameStats.hasEnoughFor(0.01);
     ov_bi->hud.low01Valid = frameStats.hasEnoughFor(0.001);
     ov_bi->hud.low1PercentFps = frameStats.lowFps(0.01);
@@ -988,7 +996,10 @@ void win_bi::UpdateDerivedMetrics()
     hud.capturing = captureMgr.getCapture().active();
     hud.captureSeconds = hud.capturing ? captureMgr.getCapture().elapsedSeconds() : 0.0;
     hud.captureFrames = captureMgr.getCapture().frameCount();
+}
 
+void win_bi::collectPower()
+{
     if (captureMgr.getCapture().active())
     {
         bool powerAccepted =
@@ -1009,6 +1020,7 @@ void win_bi::UpdateDerivedMetrics()
         }
     }
 }
+
 draw_batteryinfo_bi::capture_view_bi win_bi::BuildCaptureView()
 {
     draw_batteryinfo_bi::capture_view_bi view;
@@ -1019,8 +1031,8 @@ draw_batteryinfo_bi::capture_view_bi win_bi::BuildCaptureView()
     view.seconds = captureMgr.getCapture().elapsedSeconds();
     view.frames = captureMgr.getCapture().frameCount();
     view.liveFps = captureMgr.getCapture().liveAverageFps();
-    view.liveLow1 = captureMgr.getCapture().liveLow1Fps();
-    view.liveLow1Valid = captureMgr.getCapture().liveLow1Valid();
+    view.liveLow1 = captureLow;
+    view.liveLow1Valid = captureLowValid;
 
     view.hasLast = captureMgr.hasLastSummary();
     view.finalizeFailed = captureMgr.finalizeFailed();
@@ -1140,6 +1152,13 @@ void win_bi::UpdateOverlayHud()
         haveGpuMs = false;
 
     collectFrames();
+    collectPower();
+
+    // Recording keeps the ETW target and power sampler live independently
+    // of both the HUD and the settings preview.
+    bool preview = IsWindowVisible(hwnd) && draw_bibi_bi->selectedTab == draw_batteryinfo_bi::SETTINGS;
+    if (captureMgr.active() && !preview && (!ov_bi->show_on_screen_display || ov_bi->overlayAutoHidden))
+        return;
 
     if (etwTrace && etwTrace->running())
     {
@@ -1345,7 +1364,8 @@ void win_bi::UpdateOverlayHud()
         }
     }
 
-    ov_bi->Render();
+    if (ov_bi->show_on_screen_display && !ov_bi->overlayAutoHidden)
+        ov_bi->Render();
 }
 
 void win_bi::OnKeyDown(WPARAM wParam)
@@ -1747,6 +1767,15 @@ void win_bi::OnTimer(WPARAM wParam)
         bi_bi->QueryBatteryTemperature();
         batteryHistory.tick(bi_bi.get());
 
+        // Never partition the full capture on WM_PAINT (hover, resize, scroll).
+        if (captureMgr.active() && IsWindowVisible(hwnd) &&
+            draw_bibi_bi->selectedTab == draw_batteryinfo_bi::CAPTURE)
+        {
+            captureLowValid = captureMgr.getCapture().liveLow1Valid();
+            if (captureLowValid)
+                captureLow = captureMgr.getCapture().liveLow1Fps();
+        }
+
         UpdateTrayTooltip();
 
         if (IsWindowVisible(hwnd))
@@ -1812,8 +1841,7 @@ void win_bi::OnTimer(WPARAM wParam)
                     ov_bi->overlayAutoHidden = false;
                     ShowWindow(ov_bi->g_hwnd, SW_SHOWNOACTIVATE);
                 }
-                else if (!wantShow && !ov_bi->overlayAutoHidden && ov_bi->g_hwnd &&
-                         IsWindowVisible(ov_bi->g_hwnd))
+                else if (!wantShow && !ov_bi->overlayAutoHidden && ov_bi->g_hwnd)
                 {
                     ov_bi->overlayAutoHidden = true;
                     ShowWindow(ov_bi->g_hwnd, SW_HIDE);
@@ -1824,17 +1852,19 @@ void win_bi::OnTimer(WPARAM wParam)
                 ov_bi->overlayAutoHidden = false;
                 if (ov_bi->g_hwnd)
                     ShowWindow(ov_bi->g_hwnd, SW_SHOWNOACTIVATE);
-                ov_bi->Render();
             }
 
             DWORD foregroundPid = 0;
             GetWindowThreadProcessId(GetForegroundWindow(), &foregroundPid);
             bool switched = foregroundPid && foregroundPid != GetCurrentProcessId() && foregroundPid != lastProfilePid;
             bool preview = IsWindowVisible(hwnd) && draw_bibi_bi->selectedTab == draw_batteryinfo_bi::SETTINGS;
-            if (switched || preview || ov_bi->show_on_screen_display || captureMgr.active())
+            bool visible = ov_bi->show_on_screen_display && !ov_bi->overlayAutoHidden;
+            bool needed = switched || preview || visible || captureMgr.active();
+            ru_bi->setSamplerInterval(needed ? 250 : 1000);
+            if (needed)
                 UpdateOverlayHud();
-            else
-                collectFrames();
+            else if (etwTrace)
+                etwTrace->discardFrames();
         }
         else
         {

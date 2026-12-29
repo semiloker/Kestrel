@@ -136,6 +136,9 @@ private:
     DWORD hudApiPid = 0;
     const char *hudApiName = "-";
 
+    double captureLow = 0;
+    bool captureLowValid = false;
+    ULONGLONG lastStatsTick = 0;
     DWORD lastFrameDataTick = 0;
     DWORD lastEtwRestartTick = 0;
     bool firstRun_ = false;
@@ -154,6 +157,7 @@ private:
     std::vector<etw_bi::frame_sample_bi> frameScratch;
 
     void collectFrames();
+    void collectPower();
     void UpdateDerivedMetrics();
     draw_batteryinfo_bi::capture_view_bi BuildCaptureView();
 

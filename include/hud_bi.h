@@ -160,6 +160,15 @@ struct hud_element_bi
     hud_row_bi row;
     hud_graph_id_bi graph;
 
+    bool operator==(const hud_element_bi &other) const
+    {
+        if (kind != other.kind)
+            return false;
+        if (kind == HUD_EL_GRAPH)
+            return graph == other.graph;
+        return row.left == other.row.left && row.right == other.row.right && row.color == other.row.color;
+    }
+
     hud_element_bi() : kind(HUD_EL_ROW), graph(HUD_G_NONE) {}
 };
 

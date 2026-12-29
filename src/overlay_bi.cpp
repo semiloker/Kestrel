@@ -93,6 +93,7 @@ void overlay_bi::DestroyOverlayWindow()
         DestroyWindow(g_hwnd);
 
     g_hwnd = NULL;
+    emptyPanel = overlayAutoHidden = false;
 }
 
 void overlay_bi::updateClickThrough()
@@ -171,6 +172,7 @@ void overlay_bi::setScale(int percent)
     if (percent > 250)
         percent = 250;
 
+    clearCaches();
     hudScale = percent;
 
     float s = (float)percent / 100.0f;
@@ -361,8 +363,23 @@ bool overlay_bi::setupFont()
     return true;
 }
 
+void overlay_bi::clearCaches()
+{
+    displayed.clear();
+    for (auto &item : textCache)
+        item.second->Release();
+    textCache.clear();
+    for (auto &curve : curves)
+    {
+        if (curve.path)
+            curve.path->Release();
+        curve = {};
+    }
+}
+
 void overlay_bi::releaseGraphics()
 {
+    clearCaches();
     if (pBrush)
     {
         pBrush->Release();
@@ -491,21 +508,37 @@ void overlay_bi::drawLine(const std::string &text, float startColumn, float y, c
             ++j;
 
         std::string chunk = text.substr(i, j - i);
-        std::wstring run = toWide(chunk);
         float x = layout.padLeft + (startColumn + (float)cell) * advance;
         cell += hud_display_width(chunk);
 
         pBrush->SetColor(isBracket ? theme.bracket : color);
 
-        D2D1_RECT_F rect = D2D1::RectF(x, y, curPanelW, y + layout.lineHeight);
-        pRT->DrawText(run.c_str(), (UINT32)run.size(), pTextFormat, rect, pBrush,
-                      D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        auto it = textCache.find(chunk);
+        IDWriteTextLayout *run = nullptr;
+        if (it != textCache.end())
+            run = it->second;
+        else
+        {
+            std::wstring wide = toWide(chunk);
+            if (FAILED(pDWrite->CreateTextLayout(wide.c_str(), (UINT32)wide.size(), pTextFormat,
+                                                 4096.0f, layout.lineHeight, &run)))
+                return;
+            // Dynamic numeric values must not cause unbounded growth.
+            if (textCache.size() >= 192)
+            {
+                for (auto &item : textCache)
+                    item.second->Release();
+                textCache.clear();
+            }
+            textCache.emplace(chunk, run);
+        }
+        pRT->DrawTextLayout(D2D1::Point2F(x, y), run, pBrush);
 
         i = j;
     }
 }
 
-void overlay_bi::drawSeries(const hud_series_bi &series, double scaleMax,
+void overlay_bi::drawSeries(int index, const hud_series_bi &series, double scaleMax,
                             float top, float axisY, const D2D1_COLOR_F &color)
 {
     size_t n = series.size();
@@ -516,6 +549,14 @@ void overlay_bi::drawSeries(const hud_series_bi &series, double scaleMax,
     float right = curPanelW - layout.padRight;
     float height = axisY - top;
 
+    auto &curve = curves[index];
+    if (curve.path && curve.revision == series.revision() && curve.top == top &&
+        curve.axis == axisY && curve.right == right && curve.scale == scaleMax)
+    {
+        pBrush->SetColor(color);
+        pRT->DrawGeometry(curve.path, pBrush, layout.graphStroke);
+        return;
+    }
     ID2D1PathGeometry *geometry = nullptr;
     if (FAILED(pFactory->CreatePathGeometry(&geometry)) || !geometry)
         return;
@@ -549,13 +590,18 @@ void overlay_bi::drawSeries(const hud_series_bi &series, double scaleMax,
     }
 
     sink->EndFigure(D2D1_FIGURE_END_OPEN);
-    sink->Close();
+    HRESULT hr = sink->Close();
     sink->Release();
-
+    if (FAILED(hr))
+    {
+        geometry->Release();
+        return;
+    }
+    if (curve.path)
+        curve.path->Release();
+    curve = {series.revision(), right, top, axisY, scaleMax, geometry};
     pBrush->SetColor(color);
     pRT->DrawGeometry(geometry, pBrush, layout.graphStroke);
-
-    geometry->Release();
 }
 
 float overlay_bi::measureLayout(const std::vector<hud_element_bi> &elements) const
@@ -626,12 +672,14 @@ void overlay_bi::drawOneGraph(hud_graph_id_bi group, float top, float axisY)
     {
         const hud_metric_bi &m = hud.metrics[i];
         if (m.graph == group && m.show && m.graphed && m.available)
-            drawSeries(m.series, scaleMax, top, axisY, resolveColor(m.color));
+            drawSeries(i, m.series, scaleMax, top, axisY, resolveColor(m.color));
     }
 }
 
 void overlay_bi::Render()
 {
+    if (overlayAutoHidden || !show_on_screen_display)
+        return;
     bool trace = traceRenders > 0;
     if (trace)
         --traceRenders;
@@ -655,8 +703,12 @@ void overlay_bi::Render()
     const std::vector<hud_element_bi> &elements = layoutScratch;
     if (elements.empty())
     {
-        if (trace)
-            log_bi::write("overlay trace: layout empty");
+        if (!emptyPanel)
+        {
+            ShowWindow(g_hwnd, SW_HIDE);
+            emptyPanel = true;
+            displayed.clear();
+        }
         return;
     }
 
@@ -671,6 +723,45 @@ void overlay_bi::Render()
     if (trace)
         log_bi::write("overlay trace: scale=%d cols=%d panel=%dx%d font=%.2f", hudScale, columns,
                       w, h, fontSize);
+
+    RECT bounds = {
+        0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    MONITORINFO monitorInfo = {};
+    monitorInfo.cbSize = sizeof(monitorInfo);
+
+    HMONITOR monitor = targetMonitor;
+    if (!monitor)
+    {
+        POINT origin = {0, 0};
+        monitor = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+    }
+    if (monitor && GetMonitorInfoW(monitor, &monitorInfo))
+        bounds = monitorInfo.rcMonitor;
+
+    POINT ptDst;
+    ptDst.x = (corner == CORNER_TOP_RIGHT || corner == CORNER_BOTTOM_RIGHT)
+                  ? bounds.right - w - margin
+                  : bounds.left + margin;
+    ptDst.y = (corner == CORNER_BOTTOM_LEFT || corner == CORNER_BOTTOM_RIGHT)
+                  ? bounds.bottom - h - margin
+                  : bounds.top + margin;
+
+    frame_bi next;
+    next.x = ptDst.x;
+    next.y = ptDst.y;
+    next.alpha = overlayAlpha;
+    next.graphHeight = graphHeightMultiplier;
+    for (int i = 0; i < HUD_M_COUNT; ++i)
+    {
+        const auto &m = hud.metrics[i];
+        if (m.show && m.graphed && m.available && m.graph != HUD_G_NONE)
+            next.curves[i] = m.series.revision();
+    }
+    if (previous == next && displayed == elements)
+    {
+        ForceTopMost();
+        return;
+    }
 
     if (!ensureSurface(w, h))
     {
@@ -758,28 +849,6 @@ void overlay_bi::Render()
 
     GdiFlush();
 
-    RECT bounds = {
-        0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
-    MONITORINFO monitorInfo = {};
-    monitorInfo.cbSize = sizeof(monitorInfo);
-
-    HMONITOR monitor = targetMonitor;
-    if (!monitor)
-    {
-        POINT origin = {0, 0};
-        monitor = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
-    }
-    if (monitor && GetMonitorInfoW(monitor, &monitorInfo))
-        bounds = monitorInfo.rcMonitor;
-
-    POINT ptDst;
-    ptDst.x = (corner == CORNER_TOP_RIGHT || corner == CORNER_BOTTOM_RIGHT)
-                  ? bounds.right - panelW - margin
-                  : bounds.left + margin;
-    ptDst.y = (corner == CORNER_BOTTOM_LEFT || corner == CORNER_BOTTOM_RIGHT)
-                  ? bounds.bottom - panelH - margin
-                  : bounds.top + margin;
-
     POINT ptSrc = {0, 0};
     SIZE size = {panelW, panelH};
 
@@ -793,6 +862,16 @@ void overlay_bi::Render()
     {
         BOOL ulwOk = UpdateLayeredWindow(g_hwnd, screenDC, &ptDst, &size,
                                          memDC, &ptSrc, 0, &blend, ULW_ALPHA);
+        if (ulwOk)
+        {
+            displayed.swap(layoutScratch);
+            previous = next;
+            if (emptyPanel)
+            {
+                emptyPanel = false;
+                ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
+            }
+        }
         if (trace)
             log_bi::write("overlay trace: ULW pos=%d,%d size=%dx%d ok=%d err=%lu",
                           (int)ptDst.x, (int)ptDst.y, (int)size.cx, (int)size.cy,

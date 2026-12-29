@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <array>
+#include <unordered_map>
 
 #include "hud_bi.h"
 #include "interfaces_bi.h"
@@ -119,7 +121,7 @@ private:
     void drawLine(const std::string &text, float startColumn, float y, const D2D1_COLOR_F &color);
 
     void drawOneGraph(hud_graph_id_bi group, float top, float axisY);
-    void drawSeries(const hud_series_bi &series, double scaleMax,
+    void drawSeries(int index, const hud_series_bi &series, double scaleMax,
                     float top, float axisY, const D2D1_COLOR_F &color);
 
     ID2D1Factory *pFactory = nullptr;
@@ -142,7 +144,26 @@ private:
     HBITMAP dib = NULL;
     HBITMAP oldBitmap = NULL;
     void *dibBits = nullptr;
-    std::vector<hud_element_bi> layoutScratch;
+    struct frame_bi
+    {
+        int x = 0, y = 0, alpha = 0;
+        float graphHeight = 0;
+        std::array<ULONGLONG, HUD_M_COUNT> curves{};
+        bool operator==(const frame_bi &) const = default;
+    };
+    struct curve_bi
+    {
+        ULONGLONG revision = 0;
+        float right = 0, top = 0, axis = 0;
+        double scale = 0;
+        ID2D1PathGeometry *path = nullptr;
+    };
+    void clearCaches();
+    std::array<curve_bi, HUD_M_COUNT> curves{};
+    std::unordered_map<std::string, IDWriteTextLayout *> textCache;
+    std::vector<hud_element_bi> layoutScratch, displayed;
+    frame_bi previous;
+    bool emptyPanel = false;
 
     int surfaceW = 0;
     int surfaceH = 0;

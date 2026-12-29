@@ -118,7 +118,9 @@ double frame_stats_bi::percentileMs(double p) const
     if (!scratchValid)
         rebuildScratch();
 
-    std::vector<float> work(scratch);
+    // nth_element permutes only this disposable copy, never the frame stream.
+    // The next percentile can reuse it in any order.
+    auto &work = scratch;
 
     size_t index = (size_t)(p * (double)(work.size() - 1) + 0.5);
     if (index >= work.size())
