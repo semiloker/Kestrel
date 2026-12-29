@@ -1297,7 +1297,7 @@ int draw_batteryinfo_bi::buildGroupRows(int group, overlay_bi *ov, resource_usag
         r = {i18n_bi::tr("metric.gpu_ms", L"GPU milliseconds"),
              &ov->hud.metrics[HUD_M_GPUMS].show,
              &ov->hud.metrics[HUD_M_GPUMS].graphed, MC_GPUMS, frameOk,
-             i18n_bi::tr("metric.gpu_ms.desc", L"GPU render time per frame (GPU: ms)"),
+             i18n_bi::tr("metric.gpu_ms.desc", L"Estimated GPU time per frame (GPU: ms)"),
              HUD_M_GPUMS};
         out.push_back(r);
         r = {i18n_bi::tr("metric.bottleneck", L"CPU or GPU bound"),
@@ -1958,7 +1958,7 @@ void draw_batteryinfo_bi::drawSettingsTab(ID2D1HwndRenderTarget *pRT, init_dwrit
 {
     beginFrame(pRT);
 
-    static const wchar_t *GROUP_NAMES[] = {
+    const wchar_t *GROUP_NAMES[] = {
         i18n_bi::tr("group.overlay", L"Overlay"),
         i18n_bi::tr("group.frame", L"Frame timing"),
         i18n_bi::tr("group.gpu", L"GPU"),
@@ -1967,16 +1967,16 @@ void draw_batteryinfo_bi::drawSettingsTab(ID2D1HwndRenderTarget *pRT, init_dwrit
         i18n_bi::tr("group.memory", L"Memory"),
         i18n_bi::tr("group.behavior", L"Behavior")};
 
-    static const wchar_t *GROUP_DESC[] = {
+    const wchar_t *GROUP_DESC[] = {
         i18n_bi::tr("group.overlay.desc", L"What the panel shows besides metrics."),
-        i18n_bi::tr("group.frame.desc", L"Frame rate and per-frame GPU time, from ETW."),
+        i18n_bi::tr("group.frame.desc", L"Frame rate and estimated GPU time."),
         i18n_bi::tr("group.gpu.desc", L"Adapter load and identity."),
         i18n_bi::tr("group.cpu.desc", L"Processor load, package power and identity."),
         i18n_bi::tr("group.battery.desc", L"Battery readings mirrored into the overlay."),
         i18n_bi::tr("group.memory.desc", L"Physical, commit and virtual memory."),
         i18n_bi::tr("group.behavior.desc", L"How Kestrel itself behaves.")};
 
-    static const wchar_t *PRESET_NAMES[] = {
+    const wchar_t *PRESET_NAMES[] = {
         i18n_bi::tr("preset.minimal", L"Minimal"),
         i18n_bi::tr("preset.gaming", L"Gaming"),
         i18n_bi::tr("preset.everything", L"Everything")};
@@ -2745,7 +2745,7 @@ void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwr
 {
     beginFrame(pRT);
 
-    static const wchar_t *CORNER_NAMES[] = {
+    const wchar_t *CORNER_NAMES[] = {
         i18n_bi::tr("corner.tl", L"Top left"),
         i18n_bi::tr("corner.tr", L"Top right"),
         i18n_bi::tr("corner.bl", L"Bottom left"),
@@ -2760,6 +2760,17 @@ void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwr
 
     D2D1_COLOR_F active = accentText();
     float y = TABBAR_H + PAD + shift;
+
+    card(L, y, R, y + 60.0f);
+    txt(dw->pTextFormatStrong, IX, y + 14, IR - 220, y + 46, pal.text,
+        i18n_bi::tr("language.title", L"Interface language"));
+    std::wstring language = i18n_bi::name(i18n_bi::language());
+    if (language.empty())
+        language = widen(i18n_bi::language());
+    float langY = y + (60 - BTN_H) * 0.5f;
+    button(dw, IR - 206, langY, 206, language + L"   ▾", false, isHovered(HIT_ACTION, ACT_LANGUAGE));
+    pushHit(D2D1::RectF(IR - 206, langY, IR, langY + BTN_H), HIT_ACTION, ACT_LANGUAGE, nullptr);
+    y += 60 + CARD_GAP;
 
     // 3 columns so the longer theme names (e.g. "Deuteranopia (Light)") fit.
     const int themeCols = 3;
@@ -3233,7 +3244,7 @@ void draw_batteryinfo_bi::drawAboutTab(ID2D1HwndRenderTarget *pRT, init_dwrite_b
 
     diag_row d0 = {i18n_bi::tr("about.diag_frame", L"Frame timing (ETW)"),
                    diag.frameTiming ? i18n_bi::tr("about.active", L"Active")
-                                    : widen(diag.frameReason),
+                                    : diag.frameReason,
                    diag.frameTiming};
     if (diag.frameTiming && !diag.process.empty())
         d0.status += L" · " + widen(diag.process);

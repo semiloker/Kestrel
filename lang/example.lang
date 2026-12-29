@@ -2,7 +2,7 @@
 #
 # Copy this to "<code>.lang" (e.g. de.lang, es.lang), translate the values,
 # put it next to kestrel.exe or in %APPDATA%\Kestrel, and set ui.language=<code>
-# in settings.ini (or add a language picker later). UTF-8, one key=value per
+# in settings.ini. UTF-8, one key=value per
 # line, # for comments. Any key you omit falls back to English automatically.
 
 # --- First-run wizard (UX-08) ---
@@ -28,7 +28,7 @@ group.battery=Battery
 group.memory=Memory
 group.behavior=Behavior
 group.overlay.desc=What the panel shows besides metrics.
-group.frame.desc=Frame rate and per-frame GPU time, from ETW.
+group.frame.desc=Frame rate and estimated GPU time.
 group.gpu.desc=Adapter load and identity.
 group.cpu.desc=Processor load, package power and identity.
 group.battery.desc=Battery readings mirrored into the overlay.
@@ -74,7 +74,7 @@ metric.frame_rate.desc=Frames per second (FPS:), on its own scale
 metric.frame_interval=Frame interval
 metric.frame_interval.desc=Milliseconds between frames (PRE:)
 metric.gpu_ms=GPU milliseconds
-metric.gpu_ms.desc=GPU render time per frame (GPU: ms)
+metric.gpu_ms.desc=Estimated GPU time per frame (GPU: ms)
 metric.bottleneck=CPU or GPU bound
 metric.bottleneck.desc=Which one is capping the frame rate (BND:)
 metric.gpu_load=Load
@@ -326,3 +326,12 @@ tray.open=Open
 tray.hide_overlay=Hide overlay
 tray.show_overlay=Show overlay
 tray.exit=Exit
+
+language.title=Interface language
+language.auto=Use Windows language
+diag.denied=Needs administrator
+diag.refused=Trace session refused
+diag.wait=Waiting for frames
+diag.stopped=Not started
+tray.charge=Charge
+tray.voltage=Voltage

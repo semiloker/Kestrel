@@ -361,7 +361,7 @@ bool win_bi::Create(int nCmdShow, bool startInTray)
         log_bi::write("settings: %s", r.error().c_str());
     settings.applyTo(ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
 
-    i18n_bi::load(settings.getString("ui.language", "en"));
+    i18n_bi::load(settings.getString("ui.language", firstRun_ ? "auto" : "en"));
 
     batteryHistory.setEnabled(settings.getBool("battery.history", true));
     batteryHistory.setIntervalMinutes(settings.getInt("battery.historyMinutes", 5));
@@ -426,7 +426,10 @@ bool win_bi::Create(int nCmdShow, bool startInTray)
     }
 
     if (firstRun_)
+    {
+        RunAction(draw_batteryinfo_bi::ACT_LANGUAGE);
         RunStartupWizard();
+    }
 
     return true;
 }
@@ -781,10 +784,14 @@ void win_bi::UpdateTrayTooltip()
     if (!trayIcon.visible() || !bi_bi)
         return;
 
-    std::string tooltip =
-        "Power State: " + bi_bi->info_1s.PowerState + "\n" +
-        "Charge: " + bi_bi->info_1s.ChargeLevel + "\n" +
-        "Voltage: " + bi_bi->info_1s.Voltage;
+    const auto &info = bi_bi->info_1s;
+    std::wstring tooltip = info.onLine ? i18n_bi::tr("batt.on_mains", L"On mains")
+                                       : i18n_bi::tr("batt.on_battery", L"On battery");
+    tooltip += L"\n" + std::wstring(i18n_bi::tr("tray.charge", L"Charge")) + L"  " + paths_bi::utf8ToWide(info.ChargeLevel);
+    tooltip += L"\n" + std::wstring(i18n_bi::tr("tray.voltage", L"Voltage")) + L"  " + paths_bi::utf8ToWide(info.Voltage);
+    if (!bi_bi->present)
+        tooltip = i18n_bi::tr("batt.none", L"No battery detected");
+
 
     trayIcon.updateTooltip(tooltip);
 }
@@ -1522,6 +1529,35 @@ void win_bi::RunAction(int action)
 {
     switch (action)
     {
+    case draw_batteryinfo_bi::ACT_LANGUAGE:
+    {
+        const char *codes[] = {"auto", "en", "ru", "zh"};
+        TASKDIALOG_BUTTON choices[4]{};
+        TASKDIALOGCONFIG cfg{};
+        cfg.cbSize = sizeof(cfg);
+        cfg.hwndParent = hwnd;
+        cfg.dwFlags = TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+        cfg.pszWindowTitle = L"Kestrel";
+        cfg.pszMainInstruction = i18n_bi::tr("language.title", L"Interface language");
+        for (int i = 0; i < 4; ++i)
+        {
+            choices[i] = {100 + i, i18n_bi::name(codes[i])};
+            if (i18n_bi::language() == codes[i])
+                cfg.nDefaultButton = choices[i].nButtonID;
+        }
+        cfg.cButtons = 4;
+        cfg.pButtons = choices;
+        int choice = 0;
+        if (SUCCEEDED(TaskDialogIndirect(&cfg, &choice, nullptr, nullptr)) && choice >= 100 && choice < 104)
+        {
+            i18n_bi::load(codes[choice - 100]);
+            SaveSettings();
+            UpdateTrayTooltip();
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        break;
+    }
+
     case draw_batteryinfo_bi::ACT_RESTART_ADMIN:
         if (!ru_bi->start_As_Admin)
         {
@@ -1666,14 +1702,15 @@ draw_batteryinfo_bi::diag_bi win_bi::BuildDiagnostics()
 
         diag.process = measuredExe;
         if (!etwTrace->running())
-            diag.frameReason = autostart_bi::isElevated() ? "Trace session refused"
-                                                          : "Needs administrator";
+            diag.frameReason = autostart_bi::isElevated()
+                ? i18n_bi::tr("diag.refused", L"Trace session refused")
+                : i18n_bi::tr("diag.denied", L"Needs administrator");
         else if (!diag.frameTiming)
-            diag.frameReason = "No frames from the foreground app";
+            diag.frameReason = i18n_bi::tr("diag.wait", L"Waiting for frames");
     }
     else
     {
-        diag.frameReason = "Not started";
+        diag.frameReason = i18n_bi::tr("diag.stopped", L"Not started");
     }
 
     if (ru_bi)
@@ -1844,6 +1881,7 @@ void win_bi::OnGetMinMaxInfo(LPARAM lParam)
 void win_bi::SaveSettings()
 {
     settings.collectFrom(ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
+    settings.setString("ui.language", i18n_bi::language());
     settings.setBool("battery.history", batteryHistory.isEnabled());
     settings.setInt("battery.historyMinutes", batteryHistory.getIntervalMinutes());
     if (auto r = settings.save(); !r.ok())

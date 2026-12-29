@@ -37,7 +37,7 @@ $(TARGET): $(OBJ) $(RES_OBJ) | $(BIN_DIR)
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.cpp | $(OBJ_DIR)
 	$(CC) $(CXXFLAGS) -c $< -o $@
 
-$(RES_OBJ): $(RC) app.manifest $(INCLUDE_DIR)/resource_bi.h $(INCLUDE_DIR)/app_identity_bi.h assets/kestrel.ico | $(OBJ_DIR)
+$(RES_OBJ): $(RC) app.manifest $(INCLUDE_DIR)/resource_bi.h $(INCLUDE_DIR)/app_identity_bi.h assets/kestrel.ico lang/ru.lang lang/zh.lang | $(OBJ_DIR)
 	$(WINDRES) -I$(INCLUDE_DIR) -I. $(RC) -O coff -o $@
 
 $(OBJ_DIR):

@@ -120,7 +120,7 @@ add_custom_command(
         ${CMAKE_CURRENT_SOURCE_DIR}/${RC_FILE}
         -O coff
         -o ${CMAKE_CURRENT_BINARY_DIR}/app_rc.o
-    DEPENDS ${RC_FILE} ${RC_MANIFEST} ${ICON_FILE} ${CMAKE_CURRENT_SOURCE_DIR}/include/resource_bi.h ${CMAKE_CURRENT_SOURCE_DIR}/include/app_identity_bi.h
+    DEPENDS ${RC_FILE} ${RC_MANIFEST} ${ICON_FILE} lang/ru.lang lang/zh.lang ${CMAKE_CURRENT_SOURCE_DIR}/include/resource_bi.h ${CMAKE_CURRENT_SOURCE_DIR}/include/app_identity_bi.h
     COMMENT "Compiling resources with windres"
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
 )
@@ -165,11 +165,23 @@ if(KESTREL_BUILD_TESTS)
 
     file(GLOB_RECURSE TEST_SRC_FILES "tests/*.cpp")
 
+    # Capture boundary tests deliberately stub file paths and logging.
+    set(CAPTURE_TEST ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_capture_boundaries.cpp)
+    list(REMOVE_ITEM TEST_SRC_FILES ${CAPTURE_TEST})
+    add_executable(capture_tests ${CAPTURE_TEST} src/frame_stats_bi.cpp)
+    target_link_libraries(capture_tests PRIVATE Catch2::Catch2WithMain)
+    add_test(NAME capture_tests COMMAND capture_tests)
+
     add_executable(kestrel_tests
         ${TEST_SRC_FILES}
         src/hud_bi.cpp
         src/frame_stats_bi.cpp
+        src/i18n_bi.cpp
+        src/paths_bi.cpp
+        src/logger_bi.cpp
     )
+    add_dependencies(kestrel_tests kestrel_res capture_tests)
+    target_link_libraries(kestrel_tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/app_rc.o shell32)
     target_include_directories(kestrel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(kestrel_tests PRIVATE Catch2::Catch2WithMain)
 

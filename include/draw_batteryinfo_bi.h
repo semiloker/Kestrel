@@ -74,6 +74,7 @@ public:
         ACT_ROLLBACK,
         ACT_TOGGLE_CAPTURE,
         ACT_OPEN_CAPTURES,
+        ACT_LANGUAGE,
         ACT_SAVE_PROFILE
     };
 
@@ -117,7 +118,7 @@ public:
     struct diag_bi
     {
         bool frameTiming = false;
-        std::string frameReason;
+        std::wstring frameReason;
         std::string process;
         bool cpuPower = false;
         std::string gpuName;
