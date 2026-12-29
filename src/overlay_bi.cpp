@@ -164,6 +164,8 @@ const D2D1_COLOR_F &overlay_bi::resolveColor(hud_color_bi c) const
 
 void overlay_bi::setScale(int percent)
 {
+    if (percent == hudScale)
+        return;
     if (percent < 50)
         percent = 50;
     if (percent > 250)
@@ -514,8 +516,6 @@ void overlay_bi::drawSeries(const hud_series_bi &series, double scaleMax,
     float right = curPanelW - layout.padRight;
     float height = axisY - top;
 
-
-
     ID2D1PathGeometry *geometry = nullptr;
     if (FAILED(pFactory->CreatePathGeometry(&geometry)) || !geometry)
         return;
@@ -620,37 +620,7 @@ void overlay_bi::drawOneGraph(hud_graph_id_bi group, float top, float axisY)
                   D2D1::Point2F(right, axisY),
                   pBrush, layout.axisStroke);
 
-    double scaleMax = 0.0;
-
-    // Percent and memory are 0-100 by definition; temperature gets the same
-    // fixed scale so the trace reads against a stable ceiling instead of
-    // rescaling every time the hottest sample changes.
-    if (group == HUD_G_PERCENT || group == HUD_G_MEMORY || group == HUD_G_TEMP)
-    {
-        scaleMax = 100.0;
-    }
-    else
-    {
-        for (int i = 0; i < HUD_M_COUNT; ++i)
-        {
-            const hud_metric_bi &m = hud.metrics[i];
-            if (m.graph == group && m.show && m.graphed && m.available &&
-                m.series.maximum() > scaleMax)
-            {
-                scaleMax = m.series.maximum();
-            }
-        }
-
-        double headroom = scaleMax * 1.2;
-        if (headroom < 1.0)
-            headroom = 1.0;
-
-        double step = pow(10.0, floor(log10(headroom)));
-        scaleMax = ceil(headroom / step) * step;
-    }
-
-    if (scaleMax < 1.0)
-        scaleMax = 1.0;
+    double scaleMax = hud.graphScale(group);
 
     for (int i = HUD_M_COUNT - 1; i >= 0; --i)
     {

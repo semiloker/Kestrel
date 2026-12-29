@@ -7,6 +7,7 @@
 #include <dwrite.h>
 #include <string>
 #include <vector>
+#include <algorithm>
 
 #include "hud_bi.h"
 #include "interfaces_bi.h"
@@ -36,7 +37,7 @@ struct hud_layout_bi
 
     float panelWidthFor(int columns) const
     {
-        int c = columns < HUD_MIN_COLUMNS ? HUD_MIN_COLUMNS : columns;
+        int c = (std::max)(columns, 1);
         return padLeft + (float)c * charAdvance + padRight;
     }
 
@@ -98,6 +99,7 @@ public:
     void DestroyOverlayWindow() override;
 
     void Render() override;
+    float measureLayout(const std::vector<hud_element_bi> &elements) const;
 
     void UpdatePosition() override;
     void setTargetWindow(HWND target);
@@ -115,7 +117,7 @@ private:
     bool setupFont();
 
     void drawLine(const std::string &text, float startColumn, float y, const D2D1_COLOR_F &color);
-    float measureLayout(const std::vector<hud_element_bi> &elements) const;
+
     void drawOneGraph(hud_graph_id_bi group, float top, float axisY);
     void drawSeries(const hud_series_bi &series, double scaleMax,
                     float top, float axisY, const D2D1_COLOR_F &color);

@@ -361,6 +361,8 @@ bool win_bi::Create(int nCmdShow, bool startInTray)
         log_bi::write("settings: %s", r.error().c_str());
     settings.applyTo(ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
 
+    // Fill global defaults once, before applying sparse overrides from older INIs.
+    settings.collectFrom(ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
     i18n_bi::load(settings.getString("ui.language", firstRun_ ? "auto" : "en"));
 
     batteryHistory.setEnabled(settings.getBool("battery.history", true));
@@ -717,7 +719,7 @@ void win_bi::ToggleOverlay()
     {
         ov_bi->DestroyOverlayWindow();
     }
-
+    SaveSettings();
     InvalidateRect(hwnd, NULL, TRUE);
 }
 
@@ -791,7 +793,6 @@ void win_bi::UpdateTrayTooltip()
     tooltip += L"\n" + std::wstring(i18n_bi::tr("tray.voltage", L"Voltage")) + L"  " + paths_bi::utf8ToWide(info.Voltage);
     if (!bi_bi->present)
         tooltip = i18n_bi::tr("batt.none", L"No battery detected");
-
 
     trayIcon.updateTooltip(tooltip);
 }
@@ -1071,9 +1072,8 @@ void win_bi::UpdateOverlayHud()
         if (exe == "?" || exe == "<access denied>" || exe == "<unknown>")
             exe.clear();
 
-        settings.setProfile(exe);
-        settings.applyTo(ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
         currentProfileExe = exe;
+        SelectProfile(settings.hasProfile(exe) ? exe : "");
     }
 
     etw_bi::sample_bi s;
@@ -1151,7 +1151,6 @@ void win_bi::UpdateOverlayHud()
 
         ov_bi->hud.metrics[HUD_M_FPS].available = frameDataFresh;
         ov_bi->hud.metrics[HUD_M_PRE].available = frameDataFresh;
-
 
         if (s.valid)
         {
@@ -1519,9 +1518,7 @@ void win_bi::OnLeftButtonDown([[maybe_unused]] WPARAM wParam, LPARAM lParam)
     if (result.needsSave)
         SaveSettings();
 
-    if (ov_bi && ov_bi->show_on_screen_display)
-        UpdateOverlayHud();
-
+    UpdateOverlayHud();
     InvalidateRect(hwnd, nullptr, TRUE);
 }
 
@@ -1648,18 +1645,10 @@ void win_bi::RunAction(int action)
         }
         break;
 
+    case draw_batteryinfo_bi::ACT_PROFILES:
     case draw_batteryinfo_bi::ACT_SAVE_PROFILE:
-    {
-        std::string exe = etw_bi::processName(hudTargetPid);
-        if (exe != "?" && exe != "<access denied>" && exe != "<unknown>")
-        {
-            settings.saveProfile(exe, ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
-            if (auto r = settings.save(); !r.ok())
-                log_bi::write("settings: %s", r.error().c_str());
-            log_bi::write("profile: saved for '%s'", exe.c_str());
-        }
+        ShowProfiles(action == draw_batteryinfo_bi::ACT_SAVE_PROFILE);
         break;
-    }
 
     case draw_batteryinfo_bi::ACT_ROLLBACK:
         SaveSettings();
@@ -1838,7 +1827,11 @@ void win_bi::OnTimer(WPARAM wParam)
                 ov_bi->Render();
             }
 
-            if (ov_bi->show_on_screen_display || captureMgr.getCapture().active())
+            DWORD foregroundPid = 0;
+            GetWindowThreadProcessId(GetForegroundWindow(), &foregroundPid);
+            bool switched = foregroundPid && foregroundPid != GetCurrentProcessId() && foregroundPid != lastProfilePid;
+            bool preview = IsWindowVisible(hwnd) && draw_bibi_bi->selectedTab == draw_batteryinfo_bi::SETTINGS;
+            if (switched || preview || ov_bi->show_on_screen_display || captureMgr.active())
                 UpdateOverlayHud();
             else
                 collectFrames();
@@ -1876,6 +1869,98 @@ void win_bi::OnGetMinMaxInfo(LPARAM lParam)
     MINMAXINFO *mmi = (MINMAXINFO *)lParam;
     mmi->ptMinTrackSize.x = frame.right - frame.left;
     mmi->ptMinTrackSize.y = frame.bottom - frame.top;
+}
+
+void win_bi::SelectProfile(const std::string &name)
+{
+    int oldRate = ov_bi->refreshMs;
+    settings.setProfile(name);
+    settings.applyTo(ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
+    draw_bibi_bi->profileChanged(name, currentProfileExe);
+    if (oldRate != ov_bi->refreshMs)
+        SetTimer(hwnd, 3, ov_bi->refreshMs, nullptr);
+    ov_bi->updateClickThrough();
+    if (!ov_bi->show_on_screen_display)
+        ov_bi->DestroyOverlayWindow();
+    else if (!ov_bi->g_hwnd)
+        ov_bi->CreateOverlayWindow(hInstance, hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void win_bi::ShowProfiles(bool saveForGame)
+{
+    if (captureMgr.active())
+        return;
+    auto names = settings.profileList();
+    auto current = settings.currentProfile();
+    auto game = currentProfileExe;
+    if (!game.empty() && !settings.hasProfile(game))
+        names.insert(names.begin(), game);
+
+    enum { GLOBAL = 1, RESET, COPY, FIRST = 10 };
+    int selection = COPY;
+    if (!saveForGame)
+    {
+        HMENU menu = CreatePopupMenu();
+        if (!menu)
+            return;
+        AppendMenuW(menu, MF_STRING | (current.empty() ? MF_CHECKED : 0), GLOBAL,
+                    i18n_bi::tr("profile.global", L"Global settings"));
+        for (size_t i = 0; i < names.size(); ++i)
+        {
+            auto title = paths_bi::utf8ToWide(names[i]);
+            if (names[i] == game)
+                title += L"   ·   " + std::wstring(i18n_bi::tr("profile.game", L"Game"));
+            AppendMenuW(menu, MF_STRING | (names[i] == current ? MF_CHECKED : 0), FIRST + i, title.c_str());
+        }
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        if (!game.empty() && current != game)
+        {
+            std::wstring label = i18n_bi::tr("profile.copy", L"Copy current layout to");
+            label += L"   " + paths_bi::utf8ToWide(game);
+            AppendMenuW(menu, MF_STRING, COPY, label.c_str());
+        }
+        AppendMenuW(menu, MF_STRING | (current.empty() ? MF_GRAYED : 0), RESET,
+                    i18n_bi::tr("profile.reset", L"Reset profile"));
+        POINT p{};
+        GetCursorPos(&p);
+        selection = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, p.x, p.y, 0, hwnd, nullptr);
+        DestroyMenu(menu);
+    }
+    if (!selection || captureMgr.active())
+        return;
+    SaveSettings();
+    std::string next;
+    if (selection == RESET)
+    {
+        if (current.empty() || MessageBoxW(hwnd,
+            i18n_bi::tr("profile.confirm", L"Restore global settings for this application?"),
+            paths_bi::utf8ToWide(current).c_str(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
+            return;
+        settings.deleteProfile(current);
+    }
+    else if (selection == COPY)
+    {
+        if (game.empty())
+        {
+            MessageBoxW(hwnd, i18n_bi::tr("profile.missing", L"Focus the game first, then return to Kestrel."),
+                        L"Kestrel", MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        if (game == current)
+            return;
+        if (settings.hasProfile(game) && MessageBoxW(hwnd,
+            i18n_bi::tr("profile.overwrite", L"Overwrite the saved profile?"),
+            paths_bi::utf8ToWide(game).c_str(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
+            return;
+        if (!settings.copyProfile(game))
+            return;
+        next = game;
+    }
+    else if (selection >= FIRST && (size_t)(selection - FIRST) < names.size())
+        next = names[selection - FIRST];
+    SelectProfile(next);
+    SaveSettings();
 }
 
 void win_bi::SaveSettings()

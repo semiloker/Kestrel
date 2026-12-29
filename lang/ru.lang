@@ -296,3 +296,18 @@ diag.wait=Ожидание кадров
 diag.stopped=Не запущено
 tray.charge=Заряд
 tray.voltage=Напряжение
+
+preset.fps=Только FPS
+settings.label=Подпись
+settings.range=Мин / макс
+settings.format=Формат
+profile.global=Общие настройки
+profile.choose=Профили
+profile.copy=Копировать вид в
+profile.reset=Сбросить профиль
+profile.confirm=Вернуть общие настройки для этого приложения?
+profile.overwrite=Заменить сохранённый профиль?
+profile.current=Сейчас
+profile.game=Игра
+
+profile.missing=Перейдите в игру и вернитесь в Kestrel.

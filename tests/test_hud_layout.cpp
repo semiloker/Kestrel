@@ -69,3 +69,30 @@ TEST_CASE("A target switch clears frame data without dropping system data", "[hu
     CHECK_FALSE(h.metrics[HUD_M_GPUMS].available);
     CHECK(h.metrics[HUD_M_CPU].series.current() == 82);
 }
+
+TEST_CASE("Labels and ranges are independent and FPS alone has stable width", "[hud]")
+{
+    auto h = blank();
+    auto &fps = h.metrics[HUD_M_FPS];
+    fps.show = true;
+    fps.graphed = false;
+    h.push(HUD_M_FPS, 59.94);
+    for (bool label : {false, true})
+        for (bool range : {false, true})
+        {
+            fps.showLabel = label;
+            fps.showRange = range;
+            auto rows = h.buildLayout();
+            REQUIRE(rows.size() == 1);
+            CHECK(rows[0].row.left.starts_with("FPS:") == label);
+            CHECK(rows[0].row.right.empty() == !range);
+        }
+    fps.showLabel = fps.showRange = false;
+    CHECK(h.buildLayout().at(0).row.left == "59.94");
+    CHECK(h.columns() == 6);
+    h.push(HUD_M_FPS, 120);
+    CHECK(h.columns() == 6);
+    h.metrics[HUD_M_CPU].show = true;
+    CHECK(h.buildLayout().at(1).row.left.starts_with("CPU:"));
+    CHECK(h.graphScale(HUD_G_PERCENT) == 100);
+}

@@ -39,6 +39,9 @@ public:
         HIT_TOGGLE,
         HIT_ROW_CHIP,
         HIT_GRAPH_CHIP,
+        HIT_FORMAT,
+        HIT_LABEL,
+        HIT_RANGE,
         HIT_RAIL,
         HIT_PRESET,
         HIT_THEME,
@@ -75,6 +78,7 @@ public:
         ACT_TOGGLE_CAPTURE,
         ACT_OPEN_CAPTURES,
         ACT_LANGUAGE,
+        ACT_PROFILES,
         ACT_SAVE_PROFILE
     };
 
@@ -149,6 +153,12 @@ public:
     };
 
     void setTab(selected_option tab);
+    void profileChanged(const std::string &name, const std::string &game)
+    {
+        editingProfile = name;
+        targetExe = game;
+        settingsDirty = true;
+    }
     void clampScroll();
     void scrollBy(float amount);
 
@@ -176,6 +186,7 @@ public:
                              batteryinfo_bi *bi)
     {
         applyPreset(preset, ov, ru, bi);
+        settingsDirty = true;
     }
 
     bool setHover(POINT cursorPos);
@@ -341,6 +352,8 @@ private:
 
     int settingsGroup = GROUP_OVERLAY;
 
+    std::string editingProfile, targetExe;
+    int expandedMetric = -1;
     int cachedPreset = -1;
     bool settingsDirty = true;
     mutable std::vector<row_bi> rowScratch;

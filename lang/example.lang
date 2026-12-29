@@ -335,3 +335,18 @@ diag.wait=Waiting for frames
 diag.stopped=Not started
 tray.charge=Charge
 tray.voltage=Voltage
+
+preset.fps=FPS only
+settings.label=Label
+settings.range=Min / max
+settings.format=Format
+profile.global=Global settings
+profile.choose=Profiles
+profile.copy=Copy current layout to
+profile.reset=Reset profile
+profile.confirm=Restore global settings for this application?
+profile.overwrite=Overwrite the saved profile?
+profile.current=Editing
+profile.game=Game
+
+profile.missing=Focus the game first, then return to Kestrel.

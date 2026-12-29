@@ -90,6 +90,8 @@ private:
     void ToggleOverlay();
     void ToggleCapture();
     void SaveSettings();
+    void SelectProfile(const std::string &name);
+    void ShowProfiles(bool saveForGame);
     void RunStartupWizard();  // UX-08: guided first-run
     void RunAction(int action);
     draw_batteryinfo_bi::diag_bi BuildDiagnostics();

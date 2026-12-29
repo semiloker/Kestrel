@@ -333,3 +333,18 @@ diag.wait=等待帧数据
 diag.stopped=未启动
 tray.charge=电量
 tray.voltage=电压
+
+preset.fps=仅 FPS
+settings.label=标签
+settings.range=最小 / 最大
+settings.format=格式
+profile.global=全局设置
+profile.choose=配置
+profile.copy=复制当前布局到
+profile.reset=重置配置
+profile.confirm=将此应用恢复为全局设置吗？
+profile.overwrite=覆盖已保存的配置吗？
+profile.current=正在编辑
+profile.game=游戏
+
+profile.missing=请先切换到游戏，再返回 Kestrel。

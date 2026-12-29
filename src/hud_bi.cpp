@@ -492,6 +492,21 @@ bool hud_bi::graphHasContent(hud_graph_id_bi g) const
     return false;
 }
 
+double hud_bi::graphScale(hud_graph_id_bi group) const
+{
+    if (group == HUD_G_PERCENT || group == HUD_G_MEMORY)
+        return 100.0;
+    double peak = 0;
+    for (const auto &m : metrics)
+        if (m.graph == group && m.show && m.graphed && m.available)
+            peak = (std::max)(peak, m.series.maximum());
+    if (group == HUD_G_TEMP && peak <= 100)
+        return 100.0;
+    double headroom = (std::max)(1.0, peak * 1.2);
+    double step = std::pow(10.0, std::floor(std::log10(headroom)));
+    return std::ceil(headroom / step) * step;
+}
+
 int hud_bi::columns() const
 {
     std::vector<hud_element_bi> layout;
@@ -501,7 +516,11 @@ int hud_bi::columns() const
 
 int hud_bi::columnsFor(const std::vector<hud_element_bi> &layout) const
 {
-    size_t widest = HUD_MIN_COLUMNS;
+    // Reserve enough digits for 999.99 even while FPS is missing.
+    size_t widest = 6;
+    for (const auto &el : layout)
+        if (el.kind == HUD_EL_GRAPH)
+            widest = HUD_MIN_COLUMNS;
 
     for (size_t i = 0; i < layout.size(); ++i)
     {
@@ -578,11 +597,16 @@ static std::string metricNumber(const hud_metric_bi &m, double value)
 
 static std::string formatMetricLeft(const hud_metric_bi &m)
 {
-    return fmtLeft(m.label, metricNumber(m, m.series.current()).c_str(), m.unit);
+    auto value = metricNumber(m, m.series.current());
+    if (!m.showLabel)
+        return *m.unit ? value + " " + m.unit : value;
+    return fmtLeft(m.label, value.c_str(), m.unit);
 }
 
 static std::string formatMetricRight(const hud_metric_bi &m)
 {
+    if (!m.showRange)
+        return {};
     return fmtRight(metricNumber(m, m.series.minimum()).c_str(), metricNumber(m, m.series.maximum()).c_str());
 }
 
@@ -780,12 +804,13 @@ void hud_bi::buildLayoutInto(std::vector<hud_element_bi> &out) const
 
     if (showDisk && diskAvailable)
     {
+        const char *label = metrics[HUD_M_DISK].showLabel ? "DSK:" : "";
         if (diskTotalGB > 0.0)
-            pushRow(out, n, fmtLeftNum("DSK:", diskUsedGB, 1, "GB"),
+            pushRow(out, n, fmtLeftNum(label, diskUsedGB, 1, "GB"),
                     fmtRightTotalPct(diskTotalGB, 1, (diskUsedGB / diskTotalGB) * 100.0),
                     HUD_COLOR_ORANGE);
         else
-            pushRow(out, n, fmtLeftNum("DSK:", diskUsedGB, 1, "GB"),
+            pushRow(out, n, fmtLeftNum(label, diskUsedGB, 1, "GB"),
                     fmtRight("-", "-"), HUD_COLOR_ORANGE);
     }
 

@@ -144,6 +144,8 @@ struct hud_metric_bi
     hud_graph_id_bi graph;
     bool show;
     bool graphed;
+    bool showLabel = true;
+    bool showRange = true;
     bool available;
     hud_series_bi series;
 
@@ -245,6 +247,7 @@ public:
     bool graphHasContent(hud_graph_id_bi g) const;
 
     int columns() const;
+    double graphScale(hud_graph_id_bi group) const;
     int columnsFor(const std::vector<hud_element_bi> &layout) const;
 
     void buildLayoutInto(std::vector<hud_element_bi> &out) const;
