@@ -44,6 +44,7 @@ namespace
 
     const int MASTER_TOGGLE_INDEX = -100;
     const float FOOTER_H = 30.0f;
+    const float COMPARISON_H = 376.0f;
     const size_t MAX_LAYOUT_CACHE_ENTRIES = 512;
 
     enum metric_color_bi
@@ -218,9 +219,8 @@ static const D2D1_COLOR_F paletteTritanopia[16] = {
     c(0x44DD88), c(0x33CC99), c(0x44BBAA), c(0x6699BB),
     c(0x7777BB), c(0x8855AA), c(0x665577), c(0x777780)};
 
-draw_batteryinfo_bi::draw_batteryinfo_bi()
+draw_batteryinfo_bi::draw_batteryinfo_bi() : accentColor(D2D1::ColorF(0x3366CC))
 {
-    accentColor = D2D1::ColorF(0x3366CC);
     nightMode = true;
     themeIndex = THEME_DARK;
     setTheme(THEME_DARK);
@@ -2309,13 +2309,22 @@ void draw_batteryinfo_bi::drawSettingsTab(ID2D1HwndRenderTarget *pRT, init_dwrit
         const row_bi &row = rows[i];
         float ry = paneY + 8.0f + i * rowHeight + offset;
         bool dimmed = !row.available;
+        bool reorder = false;
+        if (row.metricId >= 0 && row.graph && *row.show)
+        {
+            const auto &current = ov->hud.metrics[row.metricId];
+            for (const auto &other : ov->hud.metrics)
+                if (&other != &current && other.show && other.graph == current.graph)
+                    reorder = true;
+        }
         if (row.metricId >= 0)
         {
             bool open = expandedMetric == row.metricId;
             float x = PX + 10;
             std::wstring sign = open ? L"▾" : L"▸";
             txt(dw->pTextFormatValue, x, ry, x + 18, ry + rowHeight, active, sign);
-            pushHit(D2D1::RectF(PX, ry, paneRight - 186, ry + rowHeight), HIT_FORMAT, row.metricId, nullptr);
+            float reserve = reorder ? 192 : row.graph ? 144 : 78;
+            pushHit(D2D1::RectF(PX, ry, paneRight - reserve, ry + rowHeight), HIT_FORMAT, row.metricId, nullptr);
             if (open)
             {
                 int count = row.metricId == HUD_M_NETDOWN ? 2 : 1;
@@ -2372,7 +2381,7 @@ void draw_batteryinfo_bi::drawSettingsTab(ID2D1HwndRenderTarget *pRT, init_dwrit
         float controlLeft;
         if (useToggles)
             controlLeft = paneRight - 14.0f - TOGGLE_W;
-        else if (row.metricId >= 0)
+        else if (reorder)
             controlLeft = upX;
         else if (row.graph)
             controlLeft = graphChipX;
@@ -2405,25 +2414,23 @@ void draw_batteryinfo_bi::drawSettingsTab(ID2D1HwndRenderTarget *pRT, init_dwrit
         }
         else
         {
-            if (row.metricId >= 0)
+            if (reorder)
             {
                 txt(dw->pTextFormatMicro, upX, arrowY, upX + arrowSize, arrowY + arrowSize,
                     isHovered(HIT_MOVEUP, i) ? active : pal.faint, L"\u25B2",
                     DWRITE_TEXT_ALIGNMENT_CENTER);
-                if (row.available)
-                    pushHit(D2D1::RectF(upX, arrowY, upX + arrowSize, arrowY + arrowSize),
-                            HIT_MOVEUP, i, nullptr);
+                pushHit(D2D1::RectF(upX, arrowY, upX + arrowSize, arrowY + arrowSize),
+                        HIT_MOVEUP, i, nullptr);
 
                 txt(dw->pTextFormatMicro, dnX, arrowY, dnX + arrowSize, arrowY + arrowSize,
                     isHovered(HIT_MOVEDOWN, i) ? active : pal.faint, L"\u25BC",
                     DWRITE_TEXT_ALIGNMENT_CENTER);
-                if (row.available)
-                    pushHit(D2D1::RectF(dnX, arrowY, dnX + arrowSize, arrowY + arrowSize),
-                            HIT_MOVEDOWN, i, nullptr);
+                pushHit(D2D1::RectF(dnX, arrowY, dnX + arrowSize, arrowY + arrowSize),
+                        HIT_MOVEDOWN, i, nullptr);
             }
 
             chip(dw, rowChipX, chipY, CHIP_ROW_W, i18n_bi::tr("settings.row", L"Row"),
-                 *row.show, dimmed);
+                 *row.show, dimmed && row.metricId < 0);
             if (row.available || row.metricId >= 0)
             {
                 if (isHovered(HIT_ROW_CHIP, i))
@@ -2435,13 +2442,11 @@ void draw_batteryinfo_bi::drawSettingsTab(ID2D1HwndRenderTarget *pRT, init_dwrit
             if (row.graph)
             {
                 chip(dw, graphChipX, chipY, CHIP_GRAPH_W, i18n_bi::tr("settings.graph", L"Graph"),
-                     *row.graph, dimmed);
-                {
-                    if (isHovered(HIT_GRAPH_CHIP, i))
-                        hoverRing(graphChipX, chipY, graphChipX + CHIP_GRAPH_W, chipY + CHIP_H, CHIP_R);
-                    pushHit(D2D1::RectF(graphChipX, chipY, graphChipX + CHIP_GRAPH_W, chipY + CHIP_H),
-                            HIT_GRAPH_CHIP, i, row.graph);
-                }
+                     *row.graph, false);
+                if (isHovered(HIT_GRAPH_CHIP, i))
+                    hoverRing(graphChipX, chipY, graphChipX + CHIP_GRAPH_W, chipY + CHIP_H, CHIP_R);
+                pushHit(D2D1::RectF(graphChipX, chipY, graphChipX + CHIP_GRAPH_W, chipY + CHIP_H),
+                        HIT_GRAPH_CHIP, i, row.graph);
             }
         }
     }
@@ -2712,12 +2717,15 @@ void draw_batteryinfo_bi::drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite
     auto b = findRun(runB);
     bool expandInline = findRun(selectedRun) != nullptr;
     compareOffset = y - shift - TABBAR_H - PAD;
-    float compareH = a && b ? 376.0f : 88.0f;
+    float compareH = a && b ? COMPARISON_H : 88.0f;
     card(L, y, R, y + compareH);
     eyebrow(dw, IX, y + 21, i18n_bi::tr("compare.title", L"COMPARE RUNS"));
     std::wstring filter = gameFilter.empty() ? i18n_bi::tr("capture.filter", L"All games") : widen(gameFilter);
     if (filter.size() > 19)
-        filter = filter.substr(0, 18) + L"\u2026";
+    {
+        filter.resize(IS_HIGH_SURROGATE(filter[17]) ? 17 : 18);
+        filter += L"\u2026";
+    }
     button(dw, IR - 190, y + 12, 190, filter + L"  \u25BE", false, isHovered(HIT_ACTION, ACT_FILTER));
     pushHit(D2D1::RectF(IR - 190, y + 12, IR, y + 12 + BTN_H), HIT_ACTION, ACT_FILTER, nullptr);
     if (!a || !b)
@@ -3389,7 +3397,7 @@ void draw_batteryinfo_bi::drawAboutTab(ID2D1HwndRenderTarget *pRT, init_dwrite_b
                    diag.frameTiming ? i18n_bi::tr("about.active", L"Active")
                                     : diag.frameReason,
                    diag.frameTiming};
-    if (diag.frameTiming && !diag.process.empty())
+    if (!diag.process.empty())
         d0.status += L" · " + widen(diag.process);
     if (d0.status.empty())
         d0.status = i18n_bi::tr("about.unavailable", L"Unavailable");
@@ -3435,9 +3443,9 @@ void draw_batteryinfo_bi::drawAboutTab(ID2D1HwndRenderTarget *pRT, init_dwrite_b
         fillEl(IX + 4.0f, ry + 20.0f, 4.0f, lines[i].ok ? pal.ok : pal.warn);
         txt(dw->pTextFormatValue, IX + 20.0f, ry + 11.0f, IX + 240.0f, ry + 29.0f,
             pal.text, lines[i].label);
-        txt(dw->pTextFormatLabel, IR - 260.0f, ry + 11.0f, IR, ry + 29.0f,
+        txt(dw->pTextFormatLabel, IX + 244.0f, ry + 11.0f, IR, ry + 29.0f,
             lines[i].ok ? pal.muted : pal.warn, lines[i].status,
-            DWRITE_TEXT_ALIGNMENT_TRAILING);
+            DWRITE_TEXT_ALIGNMENT_TRAILING, true);
     }
 
     float logY = y + diagH - 46.0f;
@@ -3682,7 +3690,9 @@ draw_batteryinfo_bi::click_result_bi draw_batteryinfo_bi::handleClick(POINT curs
                         other.clear();
                 }
                 target = target == file ? "" : file;
-                if (h.kind != HIT_CAPTURE_RUN && !runA.empty() && !runB.empty())
+                if (h.kind != HIT_CAPTURE_RUN && !runA.empty() && !runB.empty() &&
+                    (scrollOffsetY > compareOffset ||
+                     compareOffset - scrollOffsetY + TABBAR_H + PAD + COMPARISON_H > viewHeight - FOOTER_H))
                     scrollOffsetY = compareOffset;
             }
             break;

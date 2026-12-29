@@ -680,6 +680,16 @@ void win_bi::OnHotKey(WPARAM wParam)
 {
     HotkeyManager::Action a = hotkeys.identify(wParam);
 
+    // A hotkey can arrive before the first timer tick after Alt+Tab.
+    // Resolve the editing scope before changing a game's presentation.
+    if (!captureMgr.active() && a != HotkeyManager::ACTION_CAPTURE)
+    {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+        if (pid && pid != GetCurrentProcessId() && pid != lastProfilePid)
+            UpdateOverlayHud();
+    }
+
     switch (a)
     {
     case HotkeyManager::ACTION_TOGGLE_HUD:
@@ -1167,8 +1177,10 @@ void win_bi::UpdateOverlayHud()
 
     // Recording keeps the ETW target and power sampler live independently
     // of both the HUD and the settings preview.
-    bool preview = IsWindowVisible(hwnd) && draw_bibi_bi->selectedTab == draw_batteryinfo_bi::SETTINGS;
-    if (captureMgr.active() && !preview && (!ov_bi->show_on_screen_display || ov_bi->overlayAutoHidden))
+    bool inspecting = IsWindowVisible(hwnd) && !IsIconic(hwnd) &&
+                      (draw_bibi_bi->selectedTab == draw_batteryinfo_bi::SETTINGS ||
+                       draw_bibi_bi->selectedTab == draw_batteryinfo_bi::ABOUT_ME);
+    if (captureMgr.active() && !inspecting && (!ov_bi->show_on_screen_display || ov_bi->overlayAutoHidden))
         return;
 
     if (etwTrace && etwTrace->running())
@@ -1807,7 +1819,7 @@ void win_bi::OnTimer(WPARAM wParam)
         batteryHistory.tick(bi_bi.get());
 
         // Never partition the full capture on WM_PAINT (hover, resize, scroll).
-        if (captureMgr.active() && IsWindowVisible(hwnd) &&
+        if (captureMgr.active() && IsWindowVisible(hwnd) && !IsIconic(hwnd) &&
             draw_bibi_bi->selectedTab == draw_batteryinfo_bi::CAPTURE)
         {
             captureLowValid = captureMgr.getCapture().liveLow1Valid();
@@ -1896,7 +1908,9 @@ void win_bi::OnTimer(WPARAM wParam)
             DWORD foregroundPid = 0;
             GetWindowThreadProcessId(GetForegroundWindow(), &foregroundPid);
             bool switched = foregroundPid && foregroundPid != GetCurrentProcessId() && foregroundPid != lastProfilePid;
-            bool preview = IsWindowVisible(hwnd) && draw_bibi_bi->selectedTab == draw_batteryinfo_bi::SETTINGS;
+            bool preview = IsWindowVisible(hwnd) && !IsIconic(hwnd) &&
+                           (draw_bibi_bi->selectedTab == draw_batteryinfo_bi::SETTINGS ||
+                            draw_bibi_bi->selectedTab == draw_batteryinfo_bi::ABOUT_ME);
             bool visible = ov_bi->show_on_screen_display && !ov_bi->overlayAutoHidden;
             bool needed = switched || preview || visible || captureMgr.active();
             ru_bi->setSamplerInterval(needed ? 250 : 1000);

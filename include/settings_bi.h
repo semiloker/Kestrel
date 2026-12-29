@@ -37,7 +37,7 @@ public:
     bool importJson(const wchar_t *path);
 
     void setProfile(const std::string &exe);
-    std::string currentProfile() const { return activeProfile; }
+    const std::string &currentProfile() const { return activeProfile; }
     bool hasProfile(const std::string &exe) const;
     bool saveProfile(const std::string &exe, resource_usage_bi *ru, overlay_bi *ov,
                      draw_batteryinfo_bi *draw, batteryinfo_bi *bi);
