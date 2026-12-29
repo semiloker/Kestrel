@@ -311,3 +311,18 @@ profile.current=Сейчас
 profile.game=Игра
 
 profile.missing=Перейдите в игру и вернитесь в Kestrel.
+
+capture.duration=Длительность
+capture.manual=Вручную
+capture.seconds=%d с
+capture.filter=Все игры
+compare.title=СРАВНЕНИЕ ЗАПИСЕЙ
+compare.hint=Отметьте две записи кнопками A и B
+compare.unequal=Разная длительность
+compare.duration=Длительность, с
+compare.fps=Средний FPS
+compare.stutters=Рывки в минуту
+compare.power=Мощность CPU, Вт
+compare.energy=Энергия CPU, Вт·ч
+compare.efficiency=Кадры на Вт·ч CPU
+compare.battery=Расход батареи, Вт

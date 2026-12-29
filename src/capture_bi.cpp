@@ -193,12 +193,24 @@ void capture_bi::start(const std::string &name, DWORD processId)
     processName = name.empty() ? std::string("unknown") : name;
     startLabel = timestampLabel();
     targetPid = processId;
+    deadline100ns = 0;
     startTime100ns = nowFileTime();
     lastTime100ns = startTime100ns;
     fullChargedWh = 0.0;
     recording = true;
 
     log_bi::write("capture: started for %s", processName.c_str());
+}
+
+void capture_bi::limitDuration(int seconds)
+{
+    int duration = validDuration(seconds);
+    deadline100ns = duration ? startTime100ns + duration * 10000000LL : 0;
+}
+
+bool capture_bi::expired() const
+{
+    return recording && deadline100ns && nowFileTime() >= deadline100ns;
 }
 
 void capture_bi::discard()
@@ -212,7 +224,8 @@ bool capture_bi::addFrame(double intervalMs, LONGLONG time100ns)
 {
     if (!recording)
         return true;
-    if (time100ns < startTime100ns)
+    // WM_TIMER can arrive late. Bound the actual data by event timestamps.
+    if (time100ns < startTime100ns || (deadline100ns && time100ns > deadline100ns))
         return true;
     if (frames.count() >= MAX_CAPTURE_FRAMES)
         return false;
@@ -234,6 +247,8 @@ bool capture_bi::addPowerSample(double packageW, bool packageOk,
 
     power_sample_bi s;
     s.time100ns = nowFileTime();
+    if (deadline100ns && s.time100ns > deadline100ns)
+        return true;
     if (!power.empty())
     {
         LONGLONG elapsed = s.time100ns - power.back().time100ns;
@@ -504,7 +519,9 @@ bool capture_bi::stop(summary_bi *out)
     // addFrame() is never called and lastTime100ns never advances past the
     // start time. Fall back to wall-clock time so a power/battery-only
     // capture still gets a real duration instead of reading as 0 seconds.
-    if (frames.count() == 0)
+    if (deadline100ns && nowFileTime() >= deadline100ns)
+        lastTime100ns = deadline100ns;
+    else if (frames.count() == 0)
         lastTime100ns = nowFileTime();
 
     summary_bi summary;
@@ -664,6 +681,11 @@ bool capture_bi::loadIndex(std::vector<summary_bi> *out)
         s.low01Valid = s.low01Fps > 0.0;
         s.packageValid = s.avgPackageW > 0.0;
         s.energyValid = s.energyWh > 0.0;
+        if (s.energyValid && s.frames)
+        {
+            s.framesPerWattHour = s.frames / s.energyWh;
+            s.efficiencyValid = true;
+        }
         s.batteryValid = s.batteryStartPct > 0.0 || s.batteryEndPct > 0.0;
         s.projectionValid = s.projectedHours > 0.0;
 

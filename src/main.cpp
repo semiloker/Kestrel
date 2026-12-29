@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cwchar>
 #include <format>
+#include <set>
 
 const char win_bi::szClassName[] = APP_WINDOW_CLASS;
 
@@ -365,6 +366,7 @@ bool win_bi::Create(int nCmdShow, bool startInTray)
     settings.collectFrom(ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
     i18n_bi::load(settings.getString("ui.language", firstRun_ ? "auto" : "en"));
 
+    draw_bibi_bi->duration = capture_bi::validDuration(settings.getInt("capture.duration", 0));
     batteryHistory.setEnabled(settings.getBool("battery.history", true));
     batteryHistory.setIntervalMinutes(settings.getInt("battery.historyMinutes", 5));
 
@@ -758,6 +760,8 @@ void win_bi::ToggleCapture()
     if (!stopping || captureMgr.active())
     {
         captureMgr.toggle(etw_bi::processName(hudTargetPid), hudTargetPid);
+        if (captureMgr.active())
+            captureMgr.getCapture().limitDuration(draw_bibi_bi->duration);
         captureLowValid = false;
     }
     draw_bibi_bi->setTab(draw_batteryinfo_bi::CAPTURE);
@@ -1039,7 +1043,9 @@ draw_batteryinfo_bi::capture_view_bi win_bi::BuildCaptureView()
     view.last = captureMgr.lastSummary();
 
     captureMgr.loadHistory();
-    view.history = captureMgr.history();
+    for (const auto &run : captureMgr.history())
+        if (draw_bibi_bi->gameFilter.empty() || run.process == draw_bibi_bi->gameFilter)
+            view.history.push_back(run);
 
     return view;
 }
@@ -1153,6 +1159,11 @@ void win_bi::UpdateOverlayHud()
 
     collectFrames();
     collectPower();
+    if (captureMgr.getCapture().expired())
+    {
+        captureMgr.stopActive();
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
 
     // Recording keeps the ETW target and power sampler live independently
     // of both the HUD and the settings preview.
@@ -1626,6 +1637,34 @@ void win_bi::RunAction(int action)
         ToggleCapture();
         break;
 
+    case draw_batteryinfo_bi::ACT_FILTER:
+    {
+        std::set<std::string> unique;
+        for (const auto &s : captureMgr.history())
+            unique.insert(s.process);
+        std::vector<std::string> options(unique.begin(), unique.end());
+        HMENU menu = CreatePopupMenu();
+        if (!menu)
+            break;
+        const auto &filter = draw_bibi_bi->gameFilter;
+        AppendMenuW(menu, MF_STRING | (filter.empty() ? MF_CHECKED : 0), 1, i18n_bi::tr("capture.filter", L"All games"));
+        for (size_t i = 0; i < options.size(); ++i)
+            AppendMenuW(menu, MF_STRING | (filter == options[i] ? MF_CHECKED : 0), i + 2,
+                        paths_bi::utf8ToWide(options[i]).c_str());
+        POINT p{};
+        GetCursorPos(&p);
+        int id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, p.x, p.y, 0, hwnd, nullptr);
+        DestroyMenu(menu);
+        if (id > 0 && (size_t)id <= options.size() + 1)
+        {
+            draw_bibi_bi->gameFilter = id == 1 ? "" : options[id - 2];
+            draw_bibi_bi->selectedRun.clear();
+            draw_bibi_bi->runA.clear();
+            draw_bibi_bi->runB.clear();
+        }
+        break;
+    }
+
     case draw_batteryinfo_bi::ACT_OPEN_CAPTURES:
     {
         std::wstring dir = capture_bi::capturesDir();
@@ -1997,6 +2036,7 @@ void win_bi::SaveSettings()
 {
     settings.collectFrom(ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
     settings.setString("ui.language", i18n_bi::language());
+    settings.setInt("capture.duration", draw_bibi_bi->duration);
     settings.setBool("battery.history", batteryHistory.isEnabled());
     settings.setInt("battery.historyMinutes", batteryHistory.getIntervalMinutes());
     if (auto r = settings.save(); !r.ok())

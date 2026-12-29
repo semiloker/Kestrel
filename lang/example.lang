@@ -250,7 +250,7 @@ capture.median=MEDIAN FRAME
 capture.worst=WORST FRAME
 capture.stutters=STUTTERS
 capture.cpu_package=CPU PACKAGE
-capture.energy=ENERGY USED
+capture.energy=CPU ENERGY
 capture.battery_life=BATTERY LIFE
 capture.frames_meta=· %.0f s · %u frames
 capture.per_wh=%.0f frames per watt-hour
@@ -350,3 +350,18 @@ profile.current=Editing
 profile.game=Game
 
 profile.missing=Focus the game first, then return to Kestrel.
+
+capture.duration=Duration
+capture.manual=Manual
+capture.seconds=%d s
+capture.filter=All games
+compare.title=COMPARE RUNS
+compare.hint=Choose A and B below to compare
+compare.unequal=Different durations
+compare.duration=Duration, s
+compare.fps=Average FPS
+compare.stutters=Stutters / min
+compare.power=CPU power, W
+compare.energy=CPU energy, Wh
+compare.efficiency=Frames / CPU Wh
+compare.battery=Battery draw, W

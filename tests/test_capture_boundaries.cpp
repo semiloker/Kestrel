@@ -181,3 +181,27 @@ TEST_CASE("capture with neither frames nor power samples is discarded",
     REQUIRE_FALSE(capture.stop(&summary));
     REQUIRE_FALSE(capture.active());
 }
+
+TEST_CASE("Timed capture filters events by their timestamps and resets on restart", "[capture]")
+{
+    capture_bi c;
+    CHECK(capture_bi::validDuration(500) == 0);
+    for (int seconds : {30, 60, 120})
+    {
+        c.start("game.exe", 42);
+        c.limitDuration(seconds);
+        auto end = c.startTime100ns + seconds * 10000000LL;
+        CHECK(c.addFrame(16, end - 1));
+        CHECK(c.addFrame(16, end + 1));
+        CHECK(c.frameCount() == 1);
+        CHECK_FALSE(c.expired());
+        c.deadline100ns = c.startTime100ns - 1;
+        CHECK(c.expired());
+        c.discard();
+    }
+    c.start("game.exe", 42);
+    CHECK_FALSE(c.expired());
+    CHECK(c.addFrame(16, c.startTime100ns + 3000000000LL));
+    CHECK(c.frameCount() == 1);
+    c.discard();
+}

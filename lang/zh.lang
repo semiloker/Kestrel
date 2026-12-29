@@ -248,7 +248,7 @@ capture.median=中位帧
 capture.worst=最差帧
 capture.stutters=卡顿
 capture.cpu_package=CPU 封装
-capture.energy=能耗
+capture.energy=CPU 能耗
 capture.battery_life=电池续航
 capture.frames_meta=· %.0f 秒 · %u 帧
 capture.per_wh=%.0f 帧/瓦时
@@ -348,3 +348,18 @@ profile.current=正在编辑
 profile.game=游戏
 
 profile.missing=请先切换到游戏，再返回 Kestrel。
+
+capture.duration=时长
+capture.manual=手动
+capture.seconds=%d 秒
+capture.filter=全部游戏
+compare.title=对比记录
+compare.hint=在下方选择 A 和 B 进行对比
+compare.unequal=时长不同
+compare.duration=时长（秒）
+compare.fps=平均 FPS
+compare.stutters=每分钟卡顿
+compare.power=CPU 功耗（W）
+compare.energy=CPU 能耗（Wh）
+compare.efficiency=每瓦时 CPU 帧数
+compare.battery=电池放电功率（W）

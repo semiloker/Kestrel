@@ -1,4 +1,5 @@
 #include "draw_batteryinfo_bi.h"
+#include "capture_compare_bi.h"
 #include "app_identity_bi.h"
 #include "paths_bi.h"
 #include "i18n_bi.h"
@@ -2571,7 +2572,7 @@ float draw_batteryinfo_bi::drawRunCard(init_dwrite_bi *dw, float L, float R, flo
 
     statCell(dw, c1, rowY, colW, i18n_bi::tr("capture.cpu_package", L"CPU PACKAGE"),
              s.packageValid ? wfmt(L"%.1f W", s.avgPackageW) : L"\u2014", !s.packageValid);
-    statCell(dw, c2, rowY, colW, i18n_bi::tr("capture.energy", L"ENERGY USED"),
+    statCell(dw, c2, rowY, colW, i18n_bi::tr("capture.energy", L"CPU ENERGY"),
              s.energyValid ? wfmt(L"%.2f Wh", s.energyWh) : L"\u2014", !s.energyValid);
     statCell(dw, c3, rowY, colW, i18n_bi::tr("capture.battery_life", L"BATTERY LIFE"),
              s.projectionValid ? wfmt(L"%.1f h", s.projectedHours) : L"\u2014",
@@ -2610,7 +2611,7 @@ void draw_batteryinfo_bi::drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite
 
     float y = TABBAR_H + PAD + shift;
 
-    card(L, y, R, y + 128.0f);
+    card(L, y, R, y + 172.0f);
     eyebrow(dw, IX, y + 16.0f, i18n_bi::tr("capture.session", L"SESSION"));
 
     if (cap.recording)
@@ -2678,15 +2679,104 @@ void draw_batteryinfo_bi::drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite
     txt(dw->pTextFormatMicro, IX + 172.0f, y + 80.0f, IR, y + 112.0f, pal.faint,
         i18n_bi::tr("capture.hotkey", L"or press Ctrl+Alt+B anywhere"));
 
-    y += 128.0f + CARD_GAP;
+    txt(dw->pTextFormatSmall, IX, y + 126, IR - 274, y + 126 + CHIP_H, pal.text,
+        i18n_bi::tr("capture.duration", L"Duration"));
+    float dx = IR - 270;
+    for (int seconds : {0, 30, 60, 120})
+    {
+        float width = seconds ? 56 : 84;
+        bool locked = cap.recording || cap.finalizing;
+        chip(dw, dx, y + 126, width,
+             seconds ? wfmt(i18n_bi::trf("capture.seconds", L"%d s"), seconds)
+                     : i18n_bi::tr("capture.manual", L"Manual"),
+             duration == seconds, locked && duration != seconds);
+        if (!locked)
+            pushHit(D2D1::RectF(dx, y + 126, dx + width, y + 126 + CHIP_H), HIT_DURATION, seconds, nullptr);
+        dx += width + 6;
+    }
+    y += 172.0f + CARD_GAP;
 
     if (cap.hasLast)
         y += drawRunCard(dw, L, R, y, cap.last, i18n_bi::tr("capture.last_run", L"LAST RUN")) + CARD_GAP;
 
+    renderedFiles.clear();
+    auto findRun = [&](std::string &file) -> const capture_bi::summary_bi * {
+        if (!file.empty())
+            for (const auto &run : cap.history)
+                if (run.file == file)
+                    return &run;
+        file.clear();
+        return nullptr;
+    };
+    auto a = findRun(runA);
+    auto b = findRun(runB);
+    bool expandInline = findRun(selectedRun) != nullptr;
+    compareOffset = y - shift - TABBAR_H - PAD;
+    float compareH = a && b ? 376.0f : 88.0f;
+    card(L, y, R, y + compareH);
+    eyebrow(dw, IX, y + 21, i18n_bi::tr("compare.title", L"COMPARE RUNS"));
+    std::wstring filter = gameFilter.empty() ? i18n_bi::tr("capture.filter", L"All games") : widen(gameFilter);
+    if (filter.size() > 19)
+        filter = filter.substr(0, 18) + L"\u2026";
+    button(dw, IR - 190, y + 12, 190, filter + L"  \u25BE", false, isHovered(HIT_ACTION, ACT_FILTER));
+    pushHit(D2D1::RectF(IR - 190, y + 12, IR, y + 12 + BTN_H), HIT_ACTION, ACT_FILTER, nullptr);
+    if (!a || !b)
+    {
+        txt(dw->pTextFormatSmall, IX, y + 48, IR, y + 72, pal.muted,
+            i18n_bi::tr("compare.hint", L"Choose A and B below to compare"));
+    }
+    else
+    {
+        using namespace capture_compare_bi;
+        txt(dw->pTextFormatSmall, IX, y + 50, IR, y + 70, pal.text,
+            L"A    " + widen(a->label) + L"    " + widen(a->process), DWRITE_TEXT_ALIGNMENT_LEADING, true);
+        txt(dw->pTextFormatSmall, IX, y + 70, IR, y + 90, pal.text,
+            L"B    " + widen(b->label) + L"    " + widen(b->process), DWRITE_TEXT_ALIGNMENT_LEADING, true);
+        const auto va = metrics(*a);
+        const auto vb = metrics(*b);
+        const wchar_t *names[] = {
+            i18n_bi::tr("compare.duration", L"Duration, s"),
+            i18n_bi::tr("compare.fps", L"Average FPS"),
+            i18n_bi::tr("capture.low1", L"1% LOW"),
+            i18n_bi::tr("capture.low01", L"0.1% LOW"),
+            i18n_bi::tr("compare.stutters", L"Stutters / min"),
+            i18n_bi::tr("compare.power", L"CPU power, W"),
+            i18n_bi::tr("compare.energy", L"CPU energy, Wh"),
+            i18n_bi::tr("compare.efficiency", L"Frames / CPU Wh"),
+            i18n_bi::tr("compare.battery", L"Battery draw, W")
+        };
+        static_assert(std::size(names) == COUNT);
+        const float col = (IR - IX - 162) / 3;
+        if (std::abs(a->seconds - b->seconds) > 0.5)
+            txt(dw->pTextFormatMicro, IX, y + 94, IX + 162, y + 118, pal.bad,
+                i18n_bi::tr("compare.unequal", L"Different durations"));
+        for (int c = 0; c < 3; ++c)
+        {
+            float x = IR - (2 - c) * col;
+            txt(dw->pTextFormatStrong, x - col, y + 94, x, y + 118, accentText(),
+                c == 0 ? L"A" : c == 1 ? L"B" : L"B \u2212 A", DWRITE_TEXT_ALIGNMENT_TRAILING);
+        }
+        for (int i = 0; i < COUNT; ++i)
+        {
+            float top = y + 120 + i * 27;
+            line(IX, top, IR, top, pal.border, 1);
+            txt(dw->pTextFormatSmall, IX, top, IX + 162, top + 27, pal.muted, names[i]);
+            value cells[] = {va[i], vb[i], difference(va[i], vb[i])};
+            int precision = i == CPU_WH ? 3 : i == EFFICIENCY ? 0 : 1;
+            for (int c = 0; c < 3; ++c)
+            {
+                float x = IR - (2 - c) * col;
+                std::wstring number = cells[c] ? wfmt(c == 2 ? L"%+.*f" : L"%.*f", precision, *cells[c])
+                                               : L"\u2014";
+                txt(dw->pTextFormatSmall, x - col, top, x, top + 27, c == 2 ? accentText() : pal.text,
+                    number, DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+            }
+        }
+    }
+    y += compareH + CARD_GAP;
+
     float rowPitch = 40.0f;
     size_t historyRows = cap.history.size();
-
-    bool expandInline = (selectedRun >= 0 && (size_t)selectedRun < historyRows);
 
     float historyH = 66.0f + (float)historyRows * rowPitch;
     if (expandInline)
@@ -2715,7 +2805,13 @@ void draw_batteryinfo_bi::drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite
             const capture_bi::summary_bi &h = cap.history[i];
             float ry = listY;
 
-            bool sel = ((int)i == selectedRun);
+            renderedFiles.push_back(h.file);
+            bool sel = !selectedRun.empty() && h.file == selectedRun;
+            if (!sel && (ry + rowPitch <= TABBAR_H || ry >= viewHeight))
+            {
+                listY += rowPitch;
+                continue;
+            }
             bool hot = isHovered(HIT_CAPTURE_RUN, (int)i);
 
             if (sel)
@@ -2730,20 +2826,20 @@ void draw_batteryinfo_bi::drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite
             fillEl(IX + 4.0f, ry + rowPitch * 0.5f, 3.0f,
                    sel ? accentText() : pal.disabled);
 
-            txt(dw->pTextFormatValue, IX + 18.0f, ry + 5.0f, IX + 210.0f, ry + 23.0f,
+            txt(dw->pTextFormatValue, IX + 18.0f, ry + 5.0f, IR - 240.0f, ry + 23.0f,
                 pal.text, widen(h.process), DWRITE_TEXT_ALIGNMENT_LEADING, true);
-            txt(dw->pTextFormatMicro, IX + 18.0f, ry + 22.0f, IX + 260.0f, ry + 37.0f,
+            txt(dw->pTextFormatMicro, IX + 18.0f, ry + 22.0f, IR - 240.0f, ry + 37.0f,
                 pal.faint, widen(h.label), DWRITE_TEXT_ALIGNMENT_LEADING, true);
 
-            txt(dw->pTextFormatValue, IR - 210.0f, ry + 5.0f, IR - 22.0f, ry + 23.0f,
+            txt(dw->pTextFormatValue, IR - 235.0f, ry + 5.0f, IR - 96.0f, ry + 23.0f,
                 pal.text, wfmt(L"%.0f fps", h.avgFps), DWRITE_TEXT_ALIGNMENT_TRAILING);
-            txt(dw->pTextFormatMicro, IR - 210.0f, ry + 22.0f, IR - 22.0f, ry + 37.0f,
+            txt(dw->pTextFormatMicro, IR - 235.0f, ry + 22.0f, IR - 96.0f, ry + 37.0f,
                 pal.muted,
                 h.energyValid ? wfmt(L"%.0f s \u00B7 %.2f Wh", h.seconds, h.energyWh)
                               : wfmt(L"%.0f s", h.seconds),
                 DWRITE_TEXT_ALIGNMENT_TRAILING);
 
-            float chev = IR - 12.0f;
+            float chev = IR - 84.0f;
             float chevY = ry + rowPitch * 0.5f;
             const D2D1_COLOR_F &chevC = sel ? accentText() : pal.faint;
             if (sel)
@@ -2757,8 +2853,11 @@ void draw_batteryinfo_bi::drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite
                 line(chev + 3.0f, chevY, chev - 2.0f, chevY + 5.0f, chevC, 1.6f);
             }
 
-            pushHit(D2D1::RectF(IX - 4.0f, ry, IR + 4.0f, ry + rowPitch),
-                    HIT_CAPTURE_RUN, (int)i, nullptr);
+            pushHit(D2D1::RectF(IX - 4.0f, ry, IR - 70, ry + rowPitch), HIT_CAPTURE_RUN, (int)i, nullptr);
+            chip(dw, IR - 64, ry + 6, 29, L"A", a == &h, false);
+            chip(dw, IR - 29, ry + 6, 29, L"B", b == &h, false);
+            pushHit(D2D1::RectF(IR - 64, ry + 6, IR - 35, ry + 6 + CHIP_H), HIT_COMPARE_A, (int)i, nullptr);
+            pushHit(D2D1::RectF(IR - 29, ry + 6, IR, ry + 6 + CHIP_H), HIT_COMPARE_B, (int)i, nullptr);
 
             listY += rowPitch;
 
@@ -3564,8 +3663,28 @@ draw_batteryinfo_bi::click_result_bi draw_batteryinfo_bi::handleClick(POINT curs
             }
             break;
 
+        case HIT_DURATION:
+            duration = capture_bi::validDuration(h.index);
+            result.needsSave = true;
+            break;
+
         case HIT_CAPTURE_RUN:
-            selectedRun = (selectedRun == h.index) ? -1 : h.index;
+        case HIT_COMPARE_A:
+        case HIT_COMPARE_B:
+            if (h.index >= 0 && (size_t)h.index < renderedFiles.size())
+            {
+                const auto &file = renderedFiles[h.index];
+                auto &target = h.kind == HIT_CAPTURE_RUN ? selectedRun : h.kind == HIT_COMPARE_A ? runA : runB;
+                if (h.kind != HIT_CAPTURE_RUN)
+                {
+                    auto &other = h.kind == HIT_COMPARE_A ? runB : runA;
+                    if (other == file)
+                        other.clear();
+                }
+                target = target == file ? "" : file;
+                if (h.kind != HIT_CAPTURE_RUN && !runA.empty() && !runB.empty())
+                    scrollOffsetY = compareOffset;
+            }
             break;
 
         case HIT_USERPRESET_APPLY:

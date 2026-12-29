@@ -54,6 +54,9 @@ public:
         HIT_ALPHA,
         HIT_AUTOHIDE,
         HIT_CAPTURE_RUN,
+        HIT_DURATION,
+        HIT_COMPARE_A,
+        HIT_COMPARE_B,
         HIT_USERPRESET_APPLY,
         HIT_USERPRESET_SAVE,
         HIT_ACTION,
@@ -77,6 +80,7 @@ public:
         ACT_ROLLBACK,
         ACT_TOGGLE_CAPTURE,
         ACT_OPEN_CAPTURES,
+        ACT_FILTER,
         ACT_LANGUAGE,
         ACT_PROFILES,
         ACT_SAVE_PROFILE
@@ -239,7 +243,11 @@ public:
 
     bool processElevated = true;
 
-    int selectedRun = -1;
+    float compareOffset = 0;
+    int duration = 0;
+    std::string gameFilter;
+    std::string runA, runB, selectedRun;
+    std::vector<std::string> renderedFiles;
 
     std::string userPreset[3];
 
