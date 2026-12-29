@@ -353,7 +353,7 @@ jobs:
 
       - uses: codespell-project/actions-codespell@v2
         with:
-          skip: ./.git,./assets,*.ico,*.png
+          skip: ./.git,./assets,./third_party/areole,*.ico,*.png
           ignore_words_list: currenty,textin
 
   logo:

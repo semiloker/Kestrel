@@ -76,7 +76,7 @@ alongside Kestrel.
 - Any of the four screen corners, adjustable margin
 - Rolling graphs cover 24 seconds at every refresh interval. Missing samples
   leave gaps. Each group shares a scale and a unit.
-- Choose **FPS only** for a compact number. Open **Overlay → Choose metrics**
+- Choose **FPS only** for a compact number. Open **Overlay > Choose metrics**
   to switch rows on or off. Expand a row for its label, min/max range, graph
   and order controls where available. The preview uses the overlay's scales.
 - Refresh every 50, 100, 250 or 500 ms. Hidden panels skip rendering. Unchanged
@@ -270,7 +270,7 @@ source, target process and whether Kestrel needs elevation, cannot start the
 trace or is waiting for frames. The live lows use a 20-second window. Each
 saved run uses the full recording.
 
-Open **Settings → Behavior** and turn on **Run as administrator**. This registers a Windows
+Open **Settings > Behavior** and turn on **Run as administrator**. This registers a Windows
 scheduled task that starts Kestrel at logon with elevated rights. You will see one
 UAC prompt when the task is created and none afterwards, including when you start
 Kestrel manually, because it relaunches itself through that task.
@@ -283,7 +283,7 @@ hand while Kestrel is closed. Profile section names are encoded so arbitrary
 executable names cannot alter the INI structure. Deleting the file resets
 everything.
 
-Choose **Use Windows language**, **English**, **Русский** or **简体中文** at
+Choose **Use Windows language**, **English**, **Russian** or **Simplified Chinese** at
 first launch or under **Settings**. The interface changes immediately.
 All three translations ship inside the EXE. An existing INI keeps its language
 and defaults to English when the key is absent. The compact HUD keeps familiar
@@ -295,7 +295,7 @@ Kestrel ignores the old ZIP's loose Chinese file beside the EXE. For another
 language, translate [the template](lang/example.lang), set `ui.language` to
 its code, and put `<code>.lang` beside the EXE or in the data directory.
 
-Open **Overlay → Profiles** to see the current editing scope. Focus a game
+Open **Overlay > Profiles** to see the current editing scope. Focus a game
 and return to Kestrel to create a profile for its executable. Select a saved
 layout or global settings, then copy it to the game. Resetting a profile
 restores inheritance. Language, startup behaviour and recording duration
@@ -326,7 +326,7 @@ Kestrel writes a diagnostic log to `%APPDATA%\Kestrel\kestrel.log`, truncated on
 every start. It is the first place to look.
 
 **No frame rate, frame interval or GPU milliseconds.** The log will say
-`etw: not elevated`. Enable **Run as administrator** in **Settings → Behavior**.
+`etw: not elevated`. Enable **Run as administrator** in **Settings > Behavior**.
 
 **Frame metrics work in some games but not others.** Kestrel recognises the
 common present events of DXGI, D3D9 and the DirectX graphics kernel. If a game
