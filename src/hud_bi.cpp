@@ -6,6 +6,7 @@
 #include <cctype>
 #include <charconv>
 #include <format>
+#include <cmath>
 
 bool hud_parseMetricOrder(const std::string &text, std::vector<int> &out)
 {
@@ -53,7 +54,7 @@ bool hud_parseMetricOrder(const std::string &text, std::vector<int> &out)
 }
 
 hud_series_bi::hud_series_bi(size_t capacity)
-    : data(capacity > 0 ? capacity : 1, 0.0),
+    : data(capacity > 0 ? capacity : 1),
       head(0),
       count(0),
       curValue(0.0),
@@ -67,32 +68,107 @@ void hud_series_bi::reset()
 {
     head = 0;
     count = 0;
+    sampled = gap = false;
+    ++version;
     curValue = 0.0;
     minValue = 0.0;
     maxValue = 0.0;
 }
 
-void hud_series_bi::push(double value)
+size_t hud_series_bi::slot(size_t i) const
 {
-    data[head] = value;
-    head = (head + 1) % data.size();
+    return (head + data.size() - count + i) % data.size();
+}
 
-    if (count < data.size())
-        ++count;
-
-    curValue = value;
-
-    minValue = value;
-    maxValue = value;
-
+void hud_series_bi::recompute()
+{
+    minValue = maxValue = curValue = count ? at(count - 1) : 0.0;
     for (size_t i = 0; i < count; ++i)
     {
         double v = at(i);
-        if (v < minValue)
-            minValue = v;
-        if (v > maxValue)
-            maxValue = v;
+        minValue = (std::min)(minValue, v);
+        maxValue = (std::max)(maxValue, v);
     }
+}
+
+void hud_series_bi::advance(ULONGLONG now, unsigned interval)
+{
+    if (now < clock)
+        reset();
+    if (count && now != clock)
+    {
+        gap = gap || !sampled || now - clock > 2ull * interval + 50;
+        ++version;
+    }
+    sampled = false;
+    clock = now;
+    timed = true;
+    bool expired = false;
+    while (count && now - data[slot(0)].tick >= HUD_WINDOW_MS)
+    {
+        const double v = at(0);
+        expired |= v == minValue || v == maxValue;
+        --count;
+    }
+    if (expired)
+        recompute();
+}
+
+void hud_series_bi::push(double value)
+{
+    if (!std::isfinite(value))
+        return;
+    // Coalesce clicks and timer messages sharing the same sampling interval.
+    bool replace = timed && count && !gap && clock - data[slot(count - 1)].tick < 25;
+    size_t index = replace ? slot(count - 1) : head;
+    bool rescan = (replace || count == data.size()) &&
+                  (data[index].value == minValue || data[index].value == maxValue);
+    bool join = replace ? data[index].join : !gap;
+    data[index] = {value, clock, join};
+    gap = false;
+    sampled = true;
+    ++version;
+    if (!replace)
+    {
+        head = (head + 1) % data.size();
+        if (count < data.size())
+            ++count;
+    }
+    curValue = value;
+    if (rescan || count == 1)
+        recompute();
+    else
+    {
+        minValue = (std::min)(minValue, value);
+        maxValue = (std::max)(maxValue, value);
+    }
+}
+
+float hud_series_bi::position(size_t i) const
+{
+    return 1.0f - (float)(clock - data[slot(i)].tick) / HUD_WINDOW_MS;
+}
+
+bool hud_series_bi::connected(size_t i) const
+{
+    return i > 0 && i < count && data[slot(i)].join;
+}
+
+void hud_bi::beginTick(ULONGLONG now, unsigned interval)
+{
+    for (auto &m : metrics)
+        m.series.advance(now, interval);
+}
+
+void hud_bi::resetFrames()
+{
+    for (int i : {HUD_M_FPS, HUD_M_PRE, HUD_M_GPUMS})
+    {
+        metrics[i].series.reset();
+        metrics[i].available = false;
+    }
+    low1Valid = low01Valid = efficiencyValid = false;
+    bottleneck = BOUND_UNKNOWN;
 }
 
 double hud_series_bi::percentile(double p) const
@@ -120,8 +196,7 @@ double hud_series_bi::at(size_t i) const
     if (i >= count)
         return 0.0;
 
-    size_t oldest = (count < data.size()) ? 0 : head;
-    return data[(oldest + i) % data.size()];
+    return data[slot(i)].value;
 }
 
 size_t hud_display_width(const std::string &utf8)
@@ -449,42 +524,9 @@ int hud_bi::columnsFor(const std::vector<hud_element_bi> &layout) const
     return (int)widest;
 }
 
-static double clampDisplay(double v)
-{
-    if (v > 999.99)
-        return 999.99;
-    if (v < -999.99)
-        return -999.99;
-    return v;
-}
-
-static double clampField(double value, int decimals)
-{
-    double high = 999999.0;
-    double low = -99999.0;
-
-    if (decimals == 1)
-    {
-        high = 9999.9;
-        low = -999.9;
-    }
-    else if (decimals >= 2)
-    {
-        high = 999.99;
-        low = -99.99;
-    }
-
-    if (value > high)
-        return high;
-    if (value < low)
-        return low;
-
-    return value;
-}
-
 static std::string formatFixed(double value, int decimals)
 {
-    double v = clampField(value, decimals);
+    double v = value;
 
     if (decimals <= 0)
         return std::format("{:.0f}", v);
@@ -525,20 +567,23 @@ static std::string fmtRightTotalPct(double total, int decimals, double percent)
     return std::format("[{:>6} {:5.1f}%]", text, percent);
 }
 
+static std::string metricNumber(const hud_metric_bi &m, double value)
+{
+    if (!m.available || !m.series.size())
+        return "-";
+    std::string_view unit(m.unit);
+    int digits = unit == "RPM" ? 0 : (unit == "KB/s" || unit == "°C") ? 1 : 2;
+    return formatFixed(value, digits);
+}
+
 static std::string formatMetricLeft(const hud_metric_bi &m)
 {
-    if (!m.available || m.series.size() == 0)
-        return std::format("{:<4} {:>6} {}", m.label, "-", padCells(m.unit, 2));
-    return std::format("{:<4} {:6.2f} {}", m.label,
-                       clampDisplay(m.series.current()), padCells(m.unit, 2));
+    return fmtLeft(m.label, metricNumber(m, m.series.current()).c_str(), m.unit);
 }
 
 static std::string formatMetricRight(const hud_metric_bi &m)
 {
-    if (!m.available || m.series.size() == 0)
-        return std::format("[{:>6} {:>6}]", "-", "-");
-    return std::format("[{:6.2f} {:6.2f}]",
-                       clampDisplay(m.series.minimum()), clampDisplay(m.series.maximum()));
+    return fmtRight(metricNumber(m, m.series.minimum()).c_str(), metricNumber(m, m.series.maximum()).c_str());
 }
 
 static hud_element_bi &nextElement(std::vector<hud_element_bi> &out, size_t &n)
@@ -622,10 +667,10 @@ void hud_bi::buildLayoutInto(std::vector<hud_element_bi> &out) const
             if (i == HUD_M_FPS && showLows)
             {
                 std::string one = (m.available && low1Valid)
-                    ? formatFixed(clampDisplay(low1PercentFps), 1) : "-";
+                    ? formatFixed(low1PercentFps, 1) : "-";
 
                 std::string tenth = (m.available && low01Valid)
-                    ? formatFixed(clampDisplay(low01PercentFps), 1) : "-";
+                    ? formatFixed(low01PercentFps, 1) : "-";
 
                 pushRow(out, n, fmtLeft("LOW:", "1/0.1", "%"),
                         fmtRight(one.c_str(), tenth.c_str()), HUD_COLOR_WHITE);
@@ -684,7 +729,13 @@ void hud_bi::buildLayoutInto(std::vector<hud_element_bi> &out) const
 
     eachMetric([&](int i) {
         const hud_metric_bi &m = metrics[i];
-        if (m.graph != HUD_G_NONE || !m.show)
+        if (i == HUD_M_NETDOWN || i == HUD_M_NETUP)
+        {
+            if (showNetwork)
+                pushRow(out, n, formatMetricLeft(m), formatMetricRight(m), m.color);
+            return;
+        }
+        if (i == HUD_M_DISK || m.graph != HUD_G_NONE || !m.show)
             return;
 
         pushRow(out, n, formatMetricLeft(m), formatMetricRight(m), m.color);
@@ -727,16 +778,6 @@ void hud_bi::buildLayoutInto(std::vector<hud_element_bi> &out) const
                 fmtRightPhrase("charger short"), HUD_COLOR_RED);
     }
 
-    if (showNetwork)
-    {
-        const hud_metric_bi &down = metrics[HUD_M_NETDOWN];
-        const hud_metric_bi &up = metrics[HUD_M_NETUP];
-        if (down.show && down.series.size() > 0)
-            pushRow(out, n, formatMetricLeft(down), formatMetricRight(down), down.color);
-        if (up.show && up.series.size() > 0)
-            pushRow(out, n, formatMetricLeft(up), formatMetricRight(up), up.color);
-    }
-
     if (showDisk && diskAvailable)
     {
         if (diskTotalGB > 0.0)
@@ -746,23 +787,6 @@ void hud_bi::buildLayoutInto(std::vector<hud_element_bi> &out) const
         else
             pushRow(out, n, fmtLeftNum("DSK:", diskUsedGB, 1, "GB"),
                     fmtRight("-", "-"), HUD_COLOR_ORANGE);
-    }
-
-    eachMetric([&](int i) {
-        const hud_metric_bi &m = metrics[i];
-        if (m.graph != HUD_G_BATTERY || !m.show)
-            return;
-
-        pushRow(out, n, formatMetricLeft(m), formatMetricRight(m), m.color);
-    });
-
-    if (graphHasContent(HUD_G_BATTERY))
-    {
-        hud_element_bi &el = nextElement(out, n);
-        el.kind = HUD_EL_GRAPH;
-        el.graph = HUD_G_BATTERY;
-        el.row.left.clear();
-        el.row.right.clear();
     }
 
     for (size_t i = 0; i < extraRows.size(); ++i)

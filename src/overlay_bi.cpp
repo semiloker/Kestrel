@@ -514,7 +514,7 @@ void overlay_bi::drawSeries(const hud_series_bi &series, double scaleMax,
     float right = curPanelW - layout.padRight;
     float height = axisY - top;
 
-    float step = (right - left) / (float)(HUD_SAMPLE_COUNT - 1);
+
 
     ID2D1PathGeometry *geometry = nullptr;
     if (FAILED(pFactory->CreatePathGeometry(&geometry)) || !geometry)
@@ -533,13 +533,17 @@ void overlay_bi::drawSeries(const hud_series_bi &series, double scaleMax,
         if (v < 0.0)
             v = 0.0;
 
-        float x = right - (float)(n - 1 - i) * step;
+        float x = left + series.position(i) * (right - left);
         float y = axisY - (float)(v / scaleMax) * height;
 
         D2D1_POINT_2F pt = D2D1::Point2F(x, y);
 
-        if (i == 0)
+        if (!series.connected(i))
+        {
+            if (i)
+                sink->EndFigure(D2D1_FIGURE_END_OPEN);
             sink->BeginFigure(pt, D2D1_FIGURE_BEGIN_HOLLOW);
+        }
         else
             sink->AddLine(pt);
     }

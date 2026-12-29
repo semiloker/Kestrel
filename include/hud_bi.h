@@ -6,7 +6,8 @@
 #include <vector>
 #include <cstddef>
 
-#define HUD_SAMPLE_COUNT 240
+constexpr ULONGLONG HUD_WINDOW_MS = 24000;
+constexpr size_t HUD_SAMPLE_COUNT = HUD_WINDOW_MS / 25 + 1;
 #define HUD_SAMPLE_INTERVAL_MS 100
 #define HUD_PDH_EVERY_N_TICKS 2
 
@@ -20,6 +21,10 @@ public:
     explicit hud_series_bi(size_t capacity = HUD_SAMPLE_COUNT);
 
     void push(double value);
+    void advance(ULONGLONG now, unsigned interval);
+    float position(size_t i) const;
+    bool connected(size_t i) const;
+    ULONGLONG revision() const { return version; }
     void reset();
 
     double at(size_t i) const;
@@ -33,7 +38,17 @@ public:
     double percentile(double p) const;
 
 private:
-    std::vector<double> data;
+    struct point_bi
+    {
+        double value;
+        ULONGLONG tick;
+        bool join;
+    };
+    std::vector<point_bi> data;
+    size_t slot(size_t i) const;
+    void recompute();
+    ULONGLONG clock = 0, version = 0;
+    bool sampled = false, gap = false, timed = false;
     size_t head;
     size_t count;
 
@@ -218,6 +233,8 @@ public:
     void setApi(const char *apiName);
     void setMemory(double usedGB, double totalGB);
 
+    void beginTick(ULONGLONG now, unsigned interval);
+    void resetFrames();
     void push(hud_metric_id_bi id, double value) { metrics[id].series.push(value); }
 
     void clearExtraRows();

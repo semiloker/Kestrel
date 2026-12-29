@@ -730,6 +730,8 @@ void win_bi::ToggleCapture()
     }
     else
     {
+        // The HUD timer may have been idle since the last foreground change.
+        UpdateOverlayHud();
         if (hudTargetPid == 0 || !etwTrace || !etwTrace->running())
         {
             MessageBoxW(
@@ -1028,6 +1030,7 @@ void win_bi::UpdateOverlayHud()
         return;
 
     ++hudTick;
+    ov_bi->hud.beginTick(GetTickCount64(), ov_bi->refreshMs);
 
     std::vector<resource_usage_bi::AdapterInfo> snapAdapters;
     ru_bi->readSnapshot(&snapCpu, &snapRam, &snapGpu, &snapGpuBusyMs, &snapGpuBusyValid, &snapAdapters);
@@ -1050,6 +1053,8 @@ void win_bi::UpdateOverlayHud()
     if (hudTargetPid != lastProfilePid)
     {
         lastProfilePid = hudTargetPid;
+        ov_bi->hud.resetFrames();
+        haveGpuMs = false;
         frameStats.reset();
         lastFrameDataTick = 0;
         if (etwTrace)
@@ -1104,7 +1109,13 @@ void win_bi::UpdateOverlayHud()
     {
         if (measuredPid != hudApiPid)
         {
+            frameStats.reset();
+            etwTrace->discardFrames();
+            lastFrameDataTick = 0;
+            haveGpuMs = false;
+            ov_bi->hud.resetFrames();
             hudApiPid = measuredPid;
+            measuredExe = etw_bi::processName(measuredPid);
             etw_bi::api_bi detected = etw_bi::detectApi(measuredPid);
             hudApiName = etw_bi::apiName(detected);
             etwTrace->autoConfigForApi(detected);
@@ -1116,7 +1127,10 @@ void win_bi::UpdateOverlayHud()
     ru_bi->setSamplerTarget(measuredPid);
 
     double gpuBusyMs = snapGpuBusyMs;
-    bool gpuTimeOk = snapGpuBusyValid;
+    bool gpuTimeOk = snapGpuBusyValid && snapGpu.busyPid == measuredPid &&
+                     snapGpu.busyIntervalMs > 0.5;
+    if (!gpuTimeOk)
+        haveGpuMs = false;
 
     collectFrames();
 
@@ -1130,7 +1144,7 @@ void win_bi::UpdateOverlayHud()
 
         ov_bi->hud.metrics[HUD_M_FPS].available = frameDataFresh;
         ov_bi->hud.metrics[HUD_M_PRE].available = frameDataFresh;
-        ov_bi->hud.metrics[HUD_M_GPUMS].available = frameDataFresh;
+
 
         if (s.valid)
         {
@@ -1139,7 +1153,7 @@ void win_bi::UpdateOverlayHud()
 
             if (gpuTimeOk)
             {
-                double window = (double)ru_bi->samplerInterval() / 1000.0;
+                double window = snapGpu.busyIntervalMs / 1000.0;
                 double framesThisWindow = s.fps * window;
 
                 if (framesThisWindow > 0.01)
@@ -1152,6 +1166,13 @@ void win_bi::UpdateOverlayHud()
             if (haveGpuMs)
                 ov_bi->hud.push(HUD_M_GPUMS, lastGpuMsPerFrame);
         }
+        ov_bi->hud.metrics[HUD_M_GPUMS].available = frameDataFresh && haveGpuMs;
+    }
+    else
+    {
+        ov_bi->hud.resetFrames();
+        haveGpuMs = false;
+        lastFrameDataTick = 0;
     }
 
     ov_bi->hud.metrics[HUD_M_CPUW].available = snapCpu.packagePowerAvailable;
@@ -1643,6 +1664,7 @@ draw_batteryinfo_bi::diag_bi win_bi::BuildDiagnostics()
         diag.frameTiming = etwTrace->running() &&
                            ov_bi && ov_bi->hud.metrics[HUD_M_FPS].available;
 
+        diag.process = measuredExe;
         if (!etwTrace->running())
             diag.frameReason = autostart_bi::isElevated() ? "Trace session refused"
                                                           : "Needs administrator";

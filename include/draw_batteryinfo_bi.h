@@ -118,6 +118,7 @@ public:
     {
         bool frameTiming = false;
         std::string frameReason;
+        std::string process;
         bool cpuPower = false;
         std::string gpuName;
         bool battery = false;

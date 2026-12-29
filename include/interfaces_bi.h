@@ -139,6 +139,8 @@ public:
         std::string gpuName;
         std::string gpuLoad;
         double gpuLoadValue = 0.0;
+        DWORD busyPid = 0;
+        double busyIntervalMs = 0.0;
         double vramUsedMB = 0.0;
         double vramTotalMB = 0.0;
         bool vramAvailable = false;

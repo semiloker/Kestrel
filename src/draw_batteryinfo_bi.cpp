@@ -1739,7 +1739,7 @@ void draw_batteryinfo_bi::drawPanelSeries(const hud_series_bi &series, double sc
         return;
 
     float height = axisY - top;
-    float step = (right - left) / (float)(HUD_SAMPLE_COUNT - 1);
+
 
     float prevX = 0.0f;
     float prevY = 0.0f;
@@ -1750,7 +1750,7 @@ void draw_batteryinfo_bi::drawPanelSeries(const hud_series_bi &series, double sc
         if (v < 0.0)
             v = 0.0;
 
-        float px = right - (float)(n - 1 - i) * step;
+        float px = left + series.position(i) * (right - left);
         float py = axisY - (float)(v / scaleMax) * height;
 
         if (px < left)
@@ -1760,7 +1760,7 @@ void draw_batteryinfo_bi::drawPanelSeries(const hud_series_bi &series, double sc
             continue;
         }
 
-        if (i > 0 && prevX >= left)
+        if (series.connected(i) && prevX >= left)
             line(prevX, prevY, px, py, color, 1.0f);
 
         prevX = px;
@@ -3235,6 +3235,8 @@ void draw_batteryinfo_bi::drawAboutTab(ID2D1HwndRenderTarget *pRT, init_dwrite_b
                    diag.frameTiming ? i18n_bi::tr("about.active", L"Active")
                                     : widen(diag.frameReason),
                    diag.frameTiming};
+    if (diag.frameTiming && !diag.process.empty())
+        d0.status += L" · " + widen(diag.process);
     if (d0.status.empty())
         d0.status = i18n_bi::tr("about.unavailable", L"Unavailable");
     lines.push_back(d0);

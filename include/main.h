@@ -129,6 +129,7 @@ private:
     DWORD hudTargetPid = 0;
     DWORD lastProfilePid = 0;
     std::string currentProfileExe;
+    std::string measuredExe;
 
     DWORD hudApiPid = 0;
     const char *hudApiName = "-";
