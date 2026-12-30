@@ -31,7 +31,6 @@ group.gpu.desc=显卡负载与标识。
 group.cpu.desc=处理器负载、封装功耗与标识。
 group.battery.desc=镜像到悬浮窗的电池读数。
 group.memory.desc=物理内存、提交内存和虚拟内存。
-group.behavior.desc=Kestrel 自身的行为方式。
 
 # --- 预设 ---
 preset.minimal=精简
@@ -39,24 +38,11 @@ preset.gaming=游戏
 preset.everything=全部
 
 # --- 顶部标签页 ---
-tab.battery=电池
-tab.settings=设置
-tab.capture=录制
-tab.appearance=外观
 tab.about=关于
 
 # --- 主题 ---
 theme.dark=深色
 theme.light=浅色
-theme.nord=Nord
-theme.dracula=Dracula
-theme.gruvbox=Gruvbox
-theme.deuteranopia_dark=绿色盲（深色）
-theme.deuteranopia_light=绿色盲（浅色）
-theme.protanopia_dark=红色盲（深色）
-theme.protanopia_light=红色盲（浅色）
-theme.tritanopia_dark=蓝色盲（深色）
-theme.tritanopia_light=蓝色盲（浅色）
 
 # --- 指标开关（悬浮窗） ---
 metric.display_info=显示信息行
@@ -72,7 +58,7 @@ metric.frame_rate.desc=每秒帧数 (FPS:)，独立刻度
 metric.frame_interval=帧间隔
 metric.frame_interval.desc=帧与帧之间的毫秒数 (PRE:)
 metric.gpu_ms=GPU 毫秒
-metric.gpu_ms.desc=每帧 GPU 渲染时间 (GPU: ms)
+metric.gpu_ms.desc=每帧 GPU 时间估算 (GPU: ms)
 metric.bottleneck=CPU 或 GPU 瓶颈
 metric.bottleneck.desc=哪一方限制了帧率 (BND:)
 metric.gpu_load=负载
@@ -155,7 +141,6 @@ behavior.clickthrough.desc=让鼠标点击穿透悬浮窗（关闭后可交互�
 
 # --- 电池详情页 ---
 batt.none=未检测到电池
-batt.none.desc=电池设备无响应。Kestrel 仍会读取 CPU、GPU 和内存。
 batt.charging=充电中
 batt.discharging=放电中
 batt.idle=空闲
@@ -193,22 +178,15 @@ batt.footer=这些阈值由 Windows 管理，Kestrel 仅读取它们。
 
 # --- 设置页 ---
 settings.show_overlay=显示悬浮窗
-settings.show_overlay.desc=绘制在游戏之上的面板
 settings.preset=预设
-settings.shown=已显示 %d / %d
 settings.my_presets=我的预设
-settings.preset_hint=数字应用 · 箭头保存当前配置
-settings.admin=管理员
 settings.frame_admin=帧计时需要管理员权限
 settings.frame_admin.desc=ETW 会话创建对标准用户被拒绝。
 settings.restart_admin=以管理员身份重启
 settings.frame_wait=帧计时已开启 — 等待全屏应用
 settings.frame_wait.desc=打开游戏或 3D 应用，其帧数据会显示在这里。
-settings.overlay_off=悬浮窗已关闭。这些行仍会保存 — 不会绘制任何内容。
 settings.mem_units=内存单位
-settings.row=行
 settings.graph=图表
-settings.save_profile=为前台应用保存配置
 settings.no_package_power=本机没有封装功耗计数器。
 
 # --- 单位 ---
@@ -248,7 +226,7 @@ capture.median=中位帧
 capture.worst=最差帧
 capture.stutters=卡顿
 capture.cpu_package=CPU 封装
-capture.energy=能耗
+capture.energy=CPU 能耗
 capture.battery_life=电池续航
 capture.frames_meta=· %.0f 秒 · %u 帧
 capture.per_wh=%.0f 帧/瓦时
@@ -256,8 +234,6 @@ capture.no_power=封装功耗不可读，因此无法测量能耗。
 
 # --- 外观页 ---
 appearance.theme=主题
-appearance.accent=强调色
-appearance.accent.desc=用于高亮、电量条和选中控件。
 appearance.position=悬浮窗位置
 appearance.graph_height=图表高度
 appearance.refresh=刷新率
@@ -324,3 +300,69 @@ tray.open=打开
 tray.hide_overlay=隐藏悬浮窗
 tray.show_overlay=显示悬浮窗
 tray.exit=退出
+
+language.title=界面语言
+language.auto=跟随 Windows
+diag.denied=需要管理员权限
+diag.refused=无法启动跟踪会话
+diag.wait=等待帧数据
+diag.stopped=未启动
+tray.charge=电量
+tray.voltage=电压
+
+preset.fps=仅 FPS
+settings.label=标签
+settings.range=最小 / 最大
+profile.global=全局设置
+profile.choose=配置
+profile.copy=复制当前布局到
+profile.reset=重置配置
+profile.confirm=将此应用恢复为全局设置吗？
+profile.overwrite=覆盖已保存的配置吗？
+profile.current=正在编辑
+profile.game=游戏
+
+profile.missing=请先切换到游戏，再返回 Kestrel。
+
+capture.duration=时长
+capture.manual=手动
+capture.seconds=%d 秒
+capture.filter=全部游戏
+compare.title=对比记录
+compare.hint=在下方选择 A 和 B 进行对比
+compare.unequal=时长不同
+compare.duration=时长（秒）
+compare.fps=平均 FPS
+compare.stutters=每分钟卡顿
+compare.power=CPU 功耗（W）
+compare.energy=CPU 能耗（Wh）
+compare.efficiency=每瓦时 CPU 帧数
+compare.battery=电池放电功率（W）
+
+tab.battery=概览
+tab.settings=悬浮窗
+tab.capture=录制
+tab.appearance=设置
+settings.overlay_off=悬浮窗已隐藏。在游戏中按 Ctrl+Alt+H 显示。
+settings.preset_hint=在这里保存当前悬浮窗布局，或应用已保存的布局。
+group.behavior.desc=启动、托盘和悬浮窗行为
+home.layout=自定义悬浮窗
+home.runs=录制或比较测试
+home.layout_hint=选择预设并预览指标
+home.runs_hint=查看帧率、帧时间和能耗
+home.shortcuts=快捷键
+home.toggle=显示或隐藏悬浮窗
+home.record=开始或停止录制
+home.preset=切换预设
+editor.metrics=选择指标
+editor.back=‹   返回
+editor.empty=空
+editor.apply=应用
+editor.replace=替换
+editor.save=保存
+editor.reset_order=重置指标顺序
+
+compare.done=完成
+
+preview.expand=放大
+preview.title=悬浮窗预览

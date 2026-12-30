@@ -2,7 +2,7 @@
 #
 # Copy this to "<code>.lang" (e.g. de.lang, es.lang), translate the values,
 # put it next to kestrel.exe or in %APPDATA%\Kestrel, and set ui.language=<code>
-# in settings.ini (or add a language picker later). UTF-8, one key=value per
+# in settings.ini. UTF-8, one key=value per
 # line, # for comments. Any key you omit falls back to English automatically.
 
 # --- First-run wizard (UX-08) ---
@@ -28,12 +28,11 @@ group.battery=Battery
 group.memory=Memory
 group.behavior=Behavior
 group.overlay.desc=What the panel shows besides metrics.
-group.frame.desc=Frame rate and per-frame GPU time, from ETW.
+group.frame.desc=Frame rate and estimated GPU time.
 group.gpu.desc=Adapter load and identity.
 group.cpu.desc=Processor load, package power and identity.
 group.battery.desc=Battery readings mirrored into the overlay.
 group.memory.desc=Physical, commit and virtual memory.
-group.behavior.desc=How Kestrel itself behaves.
 
 # --- Presets ---
 preset.minimal=Minimal
@@ -41,24 +40,11 @@ preset.gaming=Gaming
 preset.everything=Everything
 
 # --- Tabs ---
-tab.battery=Battery
-tab.settings=Settings
-tab.capture=Capture
-tab.appearance=Appearance
 tab.about=About
 
 # --- Themes ---
 theme.dark=Dark
 theme.light=Light
-theme.nord=Nord
-theme.dracula=Dracula
-theme.gruvbox=Gruvbox
-theme.deuteranopia_dark=Deuteranopia (Dark)
-theme.deuteranopia_light=Deuteranopia (Light)
-theme.protanopia_dark=Protanopia (Dark)
-theme.protanopia_light=Protanopia (Light)
-theme.tritanopia_dark=Tritanopia (Dark)
-theme.tritanopia_light=Tritanopia (Light)
 
 # --- Overlay metric toggles ---
 metric.display_info=Display info row
@@ -74,7 +60,7 @@ metric.frame_rate.desc=Frames per second (FPS:), on its own scale
 metric.frame_interval=Frame interval
 metric.frame_interval.desc=Milliseconds between frames (PRE:)
 metric.gpu_ms=GPU milliseconds
-metric.gpu_ms.desc=GPU render time per frame (GPU: ms)
+metric.gpu_ms.desc=Estimated GPU time per frame (GPU: ms)
 metric.bottleneck=CPU or GPU bound
 metric.bottleneck.desc=Which one is capping the frame rate (BND:)
 metric.gpu_load=Load
@@ -157,7 +143,6 @@ behavior.clickthrough.desc=Let mouse clicks pass through the overlay (toggle off
 
 # --- Battery tab ---
 batt.none=No battery detected
-batt.none.desc=The battery device did not answer. Kestrel still reads CPU, GPU and memory.
 batt.charging=Charging
 batt.discharging=Discharging
 batt.idle=Idle
@@ -195,22 +180,15 @@ batt.footer=Windows owns these thresholds. Kestrel only reads them.
 
 # --- Settings tab ---
 settings.show_overlay=Show overlay
-settings.show_overlay.desc=The panel drawn on top of games
 settings.preset=Preset
-settings.shown=%d of %d shown
 settings.my_presets=My presets
-settings.preset_hint=number applies · arrow saves current setup
-settings.admin=admin
 settings.frame_admin=Frame timing needs administrator rights
 settings.frame_admin.desc=ETW session creation is refused for standard users.
 settings.restart_admin=Restart as admin
 settings.frame_wait=Frame timing is on — waiting for a full-screen app
 settings.frame_wait.desc=Open a game or 3D app and its frame data appears here.
-settings.overlay_off=The overlay is off. These rows still save — nothing is drawn.
 settings.mem_units=Memory units
-settings.row=Row
 settings.graph=Graph
-settings.save_profile=Save profile for foreground app
 settings.no_package_power=Package power counter is not present on this machine.
 
 # --- Units ---
@@ -250,7 +228,7 @@ capture.median=MEDIAN FRAME
 capture.worst=WORST FRAME
 capture.stutters=STUTTERS
 capture.cpu_package=CPU PACKAGE
-capture.energy=ENERGY USED
+capture.energy=CPU ENERGY
 capture.battery_life=BATTERY LIFE
 capture.frames_meta=· %.0f s · %u frames
 capture.per_wh=%.0f frames per watt-hour
@@ -258,8 +236,6 @@ capture.no_power=Package power was not readable, so energy could not be measured
 
 # --- Appearance tab ---
 appearance.theme=THEME
-appearance.accent=ACCENT
-appearance.accent.desc=Used for highlights, the charge bar and selected controls.
 appearance.position=OVERLAY POSITION
 appearance.graph_height=GRAPH HEIGHT
 appearance.refresh=Refresh rate
@@ -326,3 +302,69 @@ tray.open=Open
 tray.hide_overlay=Hide overlay
 tray.show_overlay=Show overlay
 tray.exit=Exit
+
+language.title=Interface language
+language.auto=Use Windows language
+diag.denied=Needs administrator
+diag.refused=Trace session refused
+diag.wait=Waiting for frames
+diag.stopped=Not started
+tray.charge=Charge
+tray.voltage=Voltage
+
+preset.fps=FPS only
+settings.label=Label
+settings.range=Min / max
+profile.global=Global settings
+profile.choose=Profiles
+profile.copy=Copy current layout to
+profile.reset=Reset profile
+profile.confirm=Restore global settings for this application?
+profile.overwrite=Overwrite the saved profile?
+profile.current=Editing
+profile.game=Game
+
+profile.missing=Focus the game first, then return to Kestrel.
+
+capture.duration=Duration
+capture.manual=Manual
+capture.seconds=%d s
+capture.filter=All games
+compare.title=Compare runs
+compare.hint=Choose A and B below to compare
+compare.unequal=Different durations
+compare.duration=Duration, s
+compare.fps=Average FPS
+compare.stutters=Stutters / min
+compare.power=CPU power, W
+compare.energy=CPU energy, Wh
+compare.efficiency=Frames / CPU Wh
+compare.battery=Battery draw, W
+
+tab.battery=Overview
+tab.settings=Overlay
+tab.capture=Recordings
+tab.appearance=Settings
+settings.overlay_off=Overlay hidden. Press Ctrl+Alt+H to show it in a game.
+settings.preset_hint=Save your current overlay here or apply a saved layout.
+group.behavior.desc=Startup, tray and overlay behavior
+home.layout=Customize overlay
+home.runs=Record or compare runs
+home.layout_hint=Choose a preset and preview its metrics
+home.runs_hint=Review FPS, frame times and energy use
+home.shortcuts=Keyboard shortcuts
+home.toggle=Show or hide overlay
+home.record=Start or stop recording
+home.preset=Switch presets
+editor.metrics=Choose metrics
+editor.back=‹   Back
+editor.empty=Empty
+editor.apply=Apply
+editor.replace=Replace
+editor.save=Save
+editor.reset_order=Reset metric order
+
+compare.done=Done
+
+preview.expand=Enlarge
+preview.title=Overlay preview

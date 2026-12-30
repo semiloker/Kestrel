@@ -175,7 +175,7 @@ jobs:
           set "PATH=${{ steps.msys2.outputs.msys2-location }}\${{ matrix.msystem }}\bin;%PATH%"
           cmake -B build-test -G "MinGW Makefiles" -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc -DKESTREL_BUILD_TESTS=ON
           cmake --build build-test --target kestrel_tests -- -j8
-          build-test\kestrel_tests.exe
+          ctest --test-dir build-test --output-on-failure
 
       - name: Rebuild from clean
         shell: cmd
@@ -302,6 +302,8 @@ jobs:
 
       - name: Check style rules
         run: python tools/check_style.py .
+      - name: Check built-in languages
+        run: python tools/check_languages.py
 
   workflow-lint:
     name: Workflow static analysis
@@ -351,7 +353,7 @@ jobs:
 
       - uses: codespell-project/actions-codespell@v2
         with:
-          skip: ./.git,./assets,*.ico,*.png
+          skip: ./.git,./assets,./third_party/areole,*.ico,*.png
           ignore_words_list: currenty,textin
 
   logo:

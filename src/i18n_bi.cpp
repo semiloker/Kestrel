@@ -3,6 +3,8 @@
 #include "logger_bi.h"
 
 #include <windows.h>
+#include <sstream>
+#include "resource_bi.h"
 #include <map>
 #include <cstdio>
 
@@ -55,17 +57,13 @@ namespace
         return out;
     }
 
-    // <code>.lang next to the exe (portable) first, then the data dir.
-    bool parseFile(const std::wstring &path)
+    void parse(std::istream &input)
     {
-        FILE *f = _wfopen(path.c_str(), L"rb");
-        if (!f)
-            return false;
-
-        char line[1024];
-        while (fgets(line, sizeof(line), f))
+        std::string s;
+        while (std::getline(input, s))
         {
-            std::string s(line);
+            if (s.starts_with("\xEF\xBB\xBF"))
+                s.erase(0, 3);
             trim(s);
             if (s.empty() || s[0] == '#')
                 continue;
@@ -79,12 +77,62 @@ namespace
             if (!key.empty())
                 g_table[key] = paths_bi::utf8ToWide(unescape(val));
         }
+    }
+
+    bool parseFile(const std::wstring &path)
+    {
+        FILE *f = _wfopen(path.c_str(), L"rb");
+        if (!f)
+            return false;
+        std::string bytes(512 * 1024 + 1, '\0');
+        size_t n = fread(bytes.data(), 1, bytes.size(), f);
+        bool ok = n < bytes.size() && !ferror(f);
         fclose(f);
+        if (!ok)
+            return false;
+        bytes.resize(n);
+        std::istringstream input(std::move(bytes));
+        parse(input);
         return true;
+    }
+
+    bool embedded(int id)
+    {
+        HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));
+        if (!res)
+            return false;
+        HGLOBAL handle = LoadResource(nullptr, res);
+        auto bytes = handle ? static_cast<const char *>(LockResource(handle)) : nullptr;
+        if (!bytes)
+            return false;
+        std::istringstream input(std::string(bytes, SizeofResource(nullptr, res)));
+        parse(input);
+        return !g_table.empty();
+    }
+
+    std::string windowsLanguage()
+    {
+        ULONG count = 0, length = 0;
+        GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, nullptr, &length);
+        std::wstring names(length, L'\0');
+        if (length && GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, names.data(), &length))
+        {
+            for (const wchar_t *p = names.c_str(); *p; p += wcslen(p) + 1)
+            {
+                std::wstring_view tag(p);
+                if (tag == L"ru" || tag.starts_with(L"ru-"))
+                    return "ru";
+                if (tag == L"zh" || tag == L"zh-CN" || tag == L"zh-SG" || tag.starts_with(L"zh-Hans"))
+                    return "zh";
+                if (tag == L"en" || tag.starts_with(L"en-"))
+                    break;
+            }
+        }
+        return "en";
     }
 }
 
-void i18n_bi::load(const std::string &lang)
+void i18n_bi::load(const std::string &lang, bool allowExternal)
 {
     g_table.clear();
     g_lang = lang.empty() ? "en" : lang;
@@ -95,10 +143,11 @@ void i18n_bi::load(const std::string &lang)
         g_lang = "en";
     }
 
-    if (g_lang == "en")
+    std::string code = g_lang == "auto" ? windowsLanguage() : g_lang;
+    if (code == "en")
         return;  // inline fallbacks
 
-    std::string file = g_lang + ".lang";
+    std::string file = code + ".lang";
     std::wstring wideFile = paths_bi::utf8ToWide(file);
     if (wideFile.empty())
     {
@@ -107,7 +156,17 @@ void i18n_bi::load(const std::string &lang)
         return;
     }
 
-    // Next to the exe first.
+    // Do not let the old ZIP's loose zh.lang shadow the updated pack.
+    // User overrides for built-ins belong in the data directory.
+    if ((code == "zh" && embedded(IDR_LANG_ZH)) || (code == "ru" && embedded(IDR_LANG_RU)))
+    {
+        if (allowExternal)
+            parseFile(paths_bi::inDataDirWide(wideFile.c_str()));
+        return;
+    }
+
+    if (!allowExternal)
+        return;
     std::wstring exe = paths_bi::exePathWide();
     size_t slash = exe.find_last_of(L"\\/");
     bool loaded = false;
@@ -127,6 +186,15 @@ void i18n_bi::load(const std::string &lang)
 const std::string &i18n_bi::language()
 {
     return g_lang;
+}
+
+const wchar_t *i18n_bi::name(const std::string &code)
+{
+    if (code == "auto") return i18n_bi::tr("language.auto", L"Use Windows language");
+    if (code == "ru") return L"Русский";
+    if (code == "zh") return L"简体中文";
+    if (code == "en") return L"English";
+    return L"";
 }
 
 const wchar_t *i18n_bi::tr(const char *key, const wchar_t *fallback)

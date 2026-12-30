@@ -1,4 +1,5 @@
 #include "draw_batteryinfo_bi.h"
+#include "capture_compare_bi.h"
 #include "app_identity_bi.h"
 #include "paths_bi.h"
 #include "i18n_bi.h"
@@ -12,22 +13,15 @@
 
 namespace
 {
-    const float TABBAR_H = 56.0f;
     const float PAD = 20.0f;
     const float CONTENT_MAX = 1040.0f;
-    const float CARD_R = 10.0f;
+    const float CARD_R = 6.0f;
     const float CARD_PAD = 16.0f;
     const float CARD_GAP = 12.0f;
 
-    const float RAIL_W = 152.0f;
-    const float RAIL_ITEM_H = 36.0f;
-    const float RAIL_GAP = 2.0f;
-
     const float ROW_H = 52.0f;
-    const float METRIC_ROW_H = 56.0f;
+    const float METRIC_ROW_H = 64.0f;
 
-    const float CHIP_ROW_W = 54.0f;
-    const float CHIP_GRAPH_W = 58.0f;
     const float CHIP_H = 28.0f;
     const float CHIP_R = 6.0f;
 
@@ -38,12 +32,9 @@ namespace
     const float BTN_H = 32.0f;
     const float BTN_R = 6.0f;
 
-    const float SWATCH = 32.0f;
-    const float SWATCH_GAP = 12.0f;
-
     const int MASTER_TOGGLE_INDEX = -100;
     const float FOOTER_H = 30.0f;
-    const size_t MAX_LAYOUT_CACHE_ENTRIES = 512;
+    const float COMPARISON_H = 376.0f;
 
     enum metric_color_bi
     {
@@ -56,14 +47,6 @@ namespace
         MC_COMMIT,
         MC_COUNT
     };
-
-    const D2D1_COLOR_F METRIC_COLORS[MC_COUNT] = {
-        D2D1::ColorF(0x82A0C2),
-        D2D1::ColorF(0xA3BF8C),
-        D2D1::ColorF(0xC98C8C),
-        D2D1::ColorF(0xD9B585),
-        D2D1::ColorF(0xBF99BF),
-        D2D1::ColorF(0x8CBABD)};
 
     std::wstring wfmt(const wchar_t *format, ...)
     {
@@ -94,442 +77,124 @@ namespace
         return wfmt(L"%d h %02d m", minutes / 60, minutes % 60);
     }
 
-    bool inRect(const D2D1_RECT_F &r, POINT p)
+    bool inRect(const rect_bi &r, POINT p)
     {
         return p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
     }
+
 }
-
-static D2D1_COLOR_F c(int hex) { return D2D1::ColorF(hex); }
-
-static void applyDarkPalette(draw_batteryinfo_bi::palette_bi &pal)
-{
-    pal.bg = c(0x0F0F12);
-    pal.surface = c(0x17171C);
-    pal.inset = c(0x202027);
-    pal.border = c(0x2E2E36);
-    pal.borderStrong = c(0x3A3A44);
-    pal.text = c(0xEBEBEB);
-    pal.muted = c(0xC7C7C7);
-    pal.faint = c(0x8A8A94);
-    pal.disabled = c(0x5C5C66);
-    pal.trackOff = c(0x3A3A44);
-    pal.knob = c(0xF0F0F2);
-    pal.ok = c(0x7FB894);
-    pal.warn = c(0xD9B585);
-    pal.bad = c(0xC98C8C);
-}
-
-static void applyLightPalette(draw_batteryinfo_bi::palette_bi &pal)
-{
-    pal.bg = c(0xFAFAFA);
-    pal.surface = c(0xFFFFFF);
-    pal.inset = c(0xEFEFF2);
-    pal.border = c(0xE4E4E8);
-    pal.borderStrong = c(0xCCCCCC);
-    pal.text = c(0x1A1A1A);
-    pal.muted = c(0x666666);
-    pal.faint = c(0x90909A);
-    pal.disabled = c(0xB4B4BC);
-    pal.trackOff = c(0xC8C8D0);
-    pal.knob = c(0xFFFFFF);
-    pal.ok = c(0x3F8F63);
-    pal.warn = c(0xB07A2B);
-    pal.bad = c(0xB04A4A);
-}
-
-static void applyNordPalette(draw_batteryinfo_bi::palette_bi &pal)
-{
-    pal.bg = c(0x2E3440);
-    pal.surface = c(0x3B4252);
-    pal.inset = c(0x434C5E);
-    pal.border = c(0x4C566A);
-    pal.borderStrong = c(0x5E6A80);
-    pal.text = c(0xD8DEE9);
-    pal.muted = c(0xE5E9F0);
-    pal.faint = c(0x8FBCBB);
-    pal.disabled = c(0x616E88);
-    pal.trackOff = c(0x4C566A);
-    pal.knob = c(0xD8DEE9);
-    pal.ok = c(0xA3BE8C);
-    pal.warn = c(0xEBCB8B);
-    pal.bad = c(0xBF616A);
-}
-
-static void applyDraculaPalette(draw_batteryinfo_bi::palette_bi &pal)
-{
-    pal.bg = c(0x282A36);
-    pal.surface = c(0x44475A);
-    pal.inset = c(0x363850);
-    pal.border = c(0x555770);
-    pal.borderStrong = c(0x666890);
-    pal.text = c(0xF8F8F2);
-    pal.muted = c(0xC0C0D0);
-    pal.faint = c(0x9580D0);
-    pal.disabled = c(0x6272A4);
-    pal.trackOff = c(0x555770);
-    pal.knob = c(0xF8F8F2);
-    pal.ok = c(0x50FA7B);
-    pal.warn = c(0xF1FA8C);
-    pal.bad = c(0xFF5555);
-}
-
-static void applyGruvboxDarkPalette(draw_batteryinfo_bi::palette_bi &pal)
-{
-    pal.bg = c(0x282828);
-    pal.surface = c(0x32302F);
-    pal.inset = c(0x3C3836);
-    pal.border = c(0x504945);
-    pal.borderStrong = c(0x665C54);
-    pal.text = c(0xEBDBD2);
-    pal.muted = c(0xD5C4A1);
-    pal.faint = c(0xA89984);
-    pal.disabled = c(0x7C6F64);
-    pal.trackOff = c(0x504945);
-    pal.knob = c(0xEBDBD2);
-    pal.ok = c(0x98971A);
-    pal.warn = c(0xD79921);
-    pal.bad = c(0xCC241D);
-}
-
-static const D2D1_COLOR_F paletteDefault[16] = {
-    c(0x3366CC), c(0x4C7FB8), c(0x5E81AC), c(0x4C8C8C),
-    c(0x4F9E7F), c(0x6E9E56), c(0x8CA352), c(0xB58A3C),
-    c(0xC27B45), c(0xC25E5E), c(0xB54A5E), c(0xA65293),
-    c(0x8A63B5), c(0x6C63B5), c(0x5B6478), c(0x7A7A80)};
-
-static const D2D1_COLOR_F paletteDeuteranopia[16] = {
-    c(0x3366CC), c(0x4488DD), c(0x5A9EE0), c(0x66AACC),
-    c(0x88BBCC), c(0xAACCDD), c(0xDDCC88), c(0xEEBB77),
-    c(0xEE9955), c(0xDD7733), c(0xCC6633), c(0xBB5566),
-    c(0x996699), c(0x7777AA), c(0x667788), c(0x888890)};
-
-static const D2D1_COLOR_F paletteProtanopia[16] = {
-    c(0x3366CC), c(0x4488DD), c(0x6699DD), c(0x77AADD),
-    c(0x99CCBB), c(0xBBEECC), c(0xDDEE88), c(0xEECC55),
-    c(0xDDAA44), c(0xCC8833), c(0xBB7733), c(0xAA6677),
-    c(0x886688), c(0x6666AA), c(0x557788), c(0x777790)};
-
-static const D2D1_COLOR_F paletteTritanopia[16] = {
-    c(0xCC3366), c(0xDD4488), c(0xDD6699), c(0xCC8877),
-    c(0xBB9966), c(0xAABB66), c(0x88CC66), c(0x66CC77),
-    c(0x44DD88), c(0x33CC99), c(0x44BBAA), c(0x6699BB),
-    c(0x7777BB), c(0x8855AA), c(0x665577), c(0x777780)};
 
 draw_batteryinfo_bi::draw_batteryinfo_bi()
 {
-    accentColor = D2D1::ColorF(0x3366CC);
-    nightMode = true;
-    themeIndex = THEME_DARK;
     setTheme(THEME_DARK);
 }
 
-void draw_batteryinfo_bi::setTheme(int index, bool resetAccent)
+void draw_batteryinfo_bi::setTheme(int index)
 {
-    if (index < 0 || index >= THEME_COUNT)
-        index = THEME_DARK;
-
-    themeIndex = index;
-
-    switch (index)
-    {
-    case THEME_LIGHT:
-        nightMode = false;
-        applyLightPalette(pal);
-        colorPalette.assign(paletteDefault, paletteDefault + 16);
-        break;
-    case THEME_NORD:
-        nightMode = true;
-        applyNordPalette(pal);
-        colorPalette.assign(paletteDefault, paletteDefault + 16);
-        break;
-    case THEME_DRACULA:
-        nightMode = true;
-        applyDraculaPalette(pal);
-        colorPalette.assign(paletteDefault, paletteDefault + 16);
-        break;
-    case THEME_GRUVBOX:
-        nightMode = true;
-        applyGruvboxDarkPalette(pal);
-        colorPalette.assign(paletteDefault, paletteDefault + 16);
-        break;
-    case THEME_DEUTERANOPIA_DARK:
-        nightMode = true;
-        applyDarkPalette(pal);
-        colorPalette.assign(paletteDeuteranopia, paletteDeuteranopia + 16);
-        if (resetAccent)
-            accentColor = c(0x4488DD);
-        break;
-    case THEME_DEUTERANOPIA_LIGHT:
-        nightMode = false;
-        applyLightPalette(pal);
-        colorPalette.assign(paletteDeuteranopia, paletteDeuteranopia + 16);
-        if (resetAccent)
-            accentColor = c(0x4488DD);
-        break;
-    case THEME_PROTANOPIA_DARK:
-        nightMode = true;
-        applyDarkPalette(pal);
-        colorPalette.assign(paletteProtanopia, paletteProtanopia + 16);
-        if (resetAccent)
-            accentColor = c(0x4488DD);
-        break;
-    case THEME_PROTANOPIA_LIGHT:
-        nightMode = false;
-        applyLightPalette(pal);
-        colorPalette.assign(paletteProtanopia, paletteProtanopia + 16);
-        if (resetAccent)
-            accentColor = c(0x4488DD);
-        break;
-    case THEME_TRITANOPIA_DARK:
-        nightMode = true;
-        applyDarkPalette(pal);
-        colorPalette.assign(paletteTritanopia, paletteTritanopia + 16);
-        if (resetAccent)
-            accentColor = c(0xCC3366);
-        break;
-    case THEME_TRITANOPIA_LIGHT:
-        nightMode = false;
-        applyLightPalette(pal);
-        colorPalette.assign(paletteTritanopia, paletteTritanopia + 16);
-        if (resetAccent)
-            accentColor = c(0xCC3366);
-        break;
-    default:
-        nightMode = true;
-        applyDarkPalette(pal);
-        colorPalette.assign(paletteDefault, paletteDefault + 16);
-        break;
-    }
+    // Preserve the luminance preference of legacy light themes in 1.6 INIs.
+    bool light = index == THEME_LIGHT || index == 6 || index == 8 || index == 10;
+    nightMode = !light;
+    themeIndex = light ? THEME_LIGHT : THEME_DARK;
+    auto gray = [light](int dark, int pale) { return ink_bi((light ? pale : dark) * 0x010101); };
+    pal.bg = gray(9, 250);
+    pal.surface = gray(17, 255);
+    pal.inset = gray(29, 236);
+    pal.border = gray(44, 222);
+    pal.borderStrong = gray(72, 194);
+    pal.text = gray(248, 12);
+    pal.muted = gray(192, 64);
+    pal.faint = gray(158, 94);
+    pal.disabled = gray(127, 117);
+    pal.knob = gray(252, 255);
+    pal.trackOff = gray(60, 157);
+    pal.ok = pal.text;
+    pal.warn = pal.text;
+    pal.bad = pal.text;
+    accentColor = pal.text;
 }
 
 const wchar_t *draw_batteryinfo_bi::themeName(int index)
 {
-    switch (index)
-    {
-    case THEME_DARK:              return i18n_bi::tr("theme.dark", L"Dark");
-    case THEME_LIGHT:             return i18n_bi::tr("theme.light", L"Light");
-    case THEME_NORD:              return i18n_bi::tr("theme.nord", L"Nord");
-    case THEME_DRACULA:           return i18n_bi::tr("theme.dracula", L"Dracula");
-    case THEME_GRUVBOX:           return i18n_bi::tr("theme.gruvbox", L"Gruvbox");
-    case THEME_DEUTERANOPIA_DARK: return i18n_bi::tr("theme.deuteranopia_dark", L"Deuteranopia (Dark)");
-    case THEME_DEUTERANOPIA_LIGHT:return i18n_bi::tr("theme.deuteranopia_light", L"Deuteranopia (Light)");
-    case THEME_PROTANOPIA_DARK:   return i18n_bi::tr("theme.protanopia_dark", L"Protanopia (Dark)");
-    case THEME_PROTANOPIA_LIGHT:  return i18n_bi::tr("theme.protanopia_light", L"Protanopia (Light)");
-    case THEME_TRITANOPIA_DARK:   return i18n_bi::tr("theme.tritanopia_dark", L"Tritanopia (Dark)");
-    case THEME_TRITANOPIA_LIGHT:  return i18n_bi::tr("theme.tritanopia_light", L"Tritanopia (Light)");
-    default:                      return i18n_bi::tr("theme.dark", L"Dark");
-    }
+    return index == THEME_LIGHT ? i18n_bi::tr("theme.light", L"Light") :
+                                  i18n_bi::tr("theme.dark", L"Dark");
 }
 
-bool draw_batteryinfo_bi::themeIsNight(int index) const
+void draw_batteryinfo_bi::clearBackground(canvas_bi *target)
 {
-    switch (index)
-    {
-    case THEME_LIGHT:
-    case THEME_DEUTERANOPIA_LIGHT:
-    case THEME_PROTANOPIA_LIGHT:
-    case THEME_TRITANOPIA_LIGHT:
-        return false;
-    default:
-        return true;
-    }
+    target->clear(pal.bg);
 }
 
-void draw_batteryinfo_bi::releaseDeviceResources()
+ink_bi draw_batteryinfo_bi::accentText() const
 {
-    if (pBrush)
-    {
-        pBrush->Release();
-        pBrush = nullptr;
-    }
-
-    rt = nullptr;
-    hits.clear();
-    clearLayoutCache();
+    return pal.text;
 }
 
-draw_batteryinfo_bi::~draw_batteryinfo_bi()
+ink_bi draw_batteryinfo_bi::tint(const ink_bi &c, float alpha) const
 {
-    releaseDeviceResources();
-}
-
-bool draw_batteryinfo_bi::updateBrushes(ID2D1HwndRenderTarget *pRT)
-{
-    setTheme(themeIndex, false);  // keep the user's accent; only re-apply palette
-
-    if (!pBrush && pRT)
-        pRT->CreateSolidColorBrush(pal.text, &pBrush);
-
-    return pBrush != nullptr;
-}
-
-bool draw_batteryinfo_bi::initBrush(ID2D1HwndRenderTarget *pRT)
-{
-    return updateBrushes(pRT);
-}
-
-bool draw_batteryinfo_bi::clearBackground(ID2D1HwndRenderTarget *pRT)
-{
-    pRT->Clear(pal.bg);
-    return true;
-}
-
-D2D1_COLOR_F draw_batteryinfo_bi::accentText() const
-{
-    if (!nightMode)
-        return accentColor;
-
-    D2D1_COLOR_F c;
-    c.r = accentColor.r + (1.0f - accentColor.r) * 0.22f;
-    c.g = accentColor.g + (1.0f - accentColor.g) * 0.22f;
-    c.b = accentColor.b + (1.0f - accentColor.b) * 0.22f;
-    c.a = 1.0f;
-    return c;
-}
-
-D2D1_COLOR_F draw_batteryinfo_bi::tint(const D2D1_COLOR_F &c, float alpha) const
-{
-    D2D1_COLOR_F out = c;
+    ink_bi out = c;
     out.a = alpha;
     return out;
 }
 
-const D2D1_COLOR_F &draw_batteryinfo_bi::metricColor(int index) const
+void draw_batteryinfo_bi::beginFrame(canvas_bi *target)
 {
-    if (index < 0 || index >= MC_COUNT)
-        return pal.faint;
-    return METRIC_COLORS[index];
-}
+    rt = target;
 
-void draw_batteryinfo_bi::beginFrame(ID2D1HwndRenderTarget *pRT)
-{
-    rt = pRT;
-
-    D2D1_SIZE_F size = pRT->GetSize();
+    size_bi size = target->size();
     viewWidth = size.width;
     viewHeight = size.height;
-
+    headerHeight = sidebar() ? 78 : 106;
     hits.clear();
     footerActive = false;
-    rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
 }
 
 float draw_batteryinfo_bi::contentLeft() const
 {
-    float usable = viewWidth - PAD * 2.0f;
-    if (usable <= CONTENT_MAX)
-        return PAD;
-    return (viewWidth - CONTENT_MAX) * 0.5f;
+    float available = viewWidth - sidebar();
+    return sidebar() + (std::max)(sidebar() ? 32.f : PAD, (available - CONTENT_MAX) / 2);
 }
 
 float draw_batteryinfo_bi::contentRight() const
 {
-    float usable = viewWidth - PAD * 2.0f;
-    if (usable <= CONTENT_MAX)
-        return viewWidth - PAD;
-    return (viewWidth + CONTENT_MAX) * 0.5f;
+    return viewWidth - (contentLeft() - sidebar());
 }
 
-void draw_batteryinfo_bi::fillR(float l, float t, float r, float b, const D2D1_COLOR_F &c)
+void draw_batteryinfo_bi::fillR(float l, float t, float r, float b, const ink_bi &c)
 {
-    pBrush->SetColor(c);
-    D2D1_RECT_F rect = D2D1::RectF(l, t, r, b);
-    rt->FillRectangle(&rect, pBrush);
+    rt->fill({l, t, r, b}, 0, c);
 }
 
-void draw_batteryinfo_bi::fillRR(float l, float t, float r, float b, float radius,
-                                 const D2D1_COLOR_F &c)
+void draw_batteryinfo_bi::fillRR(float l, float t, float r, float b, float radius, const ink_bi &c)
 {
-    pBrush->SetColor(c);
-    D2D1_ROUNDED_RECT rr = {D2D1::RectF(l, t, r, b), radius, radius};
-    rt->FillRoundedRectangle(rr, pBrush);
+    rt->fill({l, t, r, b}, radius, c);
 }
 
 void draw_batteryinfo_bi::strokeRR(float l, float t, float r, float b, float radius,
-                                   const D2D1_COLOR_F &c, float width)
+                                  const ink_bi &c, float width)
 {
-    pBrush->SetColor(c);
-    float inset = width * 0.5f;
-    D2D1_ROUNDED_RECT rr = {D2D1::RectF(l + inset, t + inset, r - inset, b - inset),
-                            radius, radius};
-    rt->DrawRoundedRectangle(rr, pBrush, width);
+    rt->fill({l, t, r, b}, radius, c, width);
 }
 
-void draw_batteryinfo_bi::fillEl(float cx, float cy, float radius, const D2D1_COLOR_F &c)
+void draw_batteryinfo_bi::fillEl(float cx, float cy, float radius, const ink_bi &c)
 {
-    pBrush->SetColor(c);
-    D2D1_ELLIPSE e = {D2D1::Point2F(cx, cy), radius, radius};
-    rt->FillEllipse(e, pBrush);
+    rt->fill({cx - radius, cy - radius, cx + radius, cy + radius}, radius, c);
 }
 
-void draw_batteryinfo_bi::line(float x1, float y1, float x2, float y2,
-                               const D2D1_COLOR_F &c, float width)
+void draw_batteryinfo_bi::line(float x1, float y1, float x2, float y2, const ink_bi &c, float width)
 {
-    pBrush->SetColor(c);
-    rt->DrawLine(D2D1::Point2F(x1, y1), D2D1::Point2F(x2, y2), pBrush, width);
+    rt->line(x1, y1, x2, y2, width, c);
 }
 
-void draw_batteryinfo_bi::txt(IDWriteTextFormat *f, float l, float t, float r, float b,
-                              const D2D1_COLOR_F &c, const std::wstring &s,
-                              DWRITE_TEXT_ALIGNMENT align, bool clip)
+void draw_batteryinfo_bi::txt(font_bi f, float l, float t, float r, float b, const ink_bi &c,
+                              const std::wstring &s, align_bi align, bool clip)
 {
-    if (!f || s.empty())
-        return;
-
-    pBrush->SetColor(c);
-
-    if (dwriteFactory && s.size() < 256)
-    {
-        LayoutKey key(s, f, r - l, b - t, align);
-        std::unordered_map<LayoutKey, IDWriteTextLayout*, LayoutHash>::iterator it = layoutCache.find(key);
-        IDWriteTextLayout *layout = nullptr;
-
-        if (it != layoutCache.end())
-        {
-            layout = it->second;
-        }
-        else
-        {
-            HRESULT hr = dwriteFactory->CreateTextLayout(
-                s.c_str(), (UINT32)s.size(), f, r - l, b - t, &layout);
-            if (SUCCEEDED(hr) && layout)
-            {
-                layout->SetTextAlignment(align);
-                if (layoutCache.size() >= MAX_LAYOUT_CACHE_ENTRIES)
-                    clearLayoutCache();
-                layoutCache[key] = layout;
-            }
-        }
-
-        if (layout)
-        {
-            rt->DrawTextLayout(D2D1::Point2F(l, t), layout, pBrush,
-                               clip ? D2D1_DRAW_TEXT_OPTIONS_CLIP : D2D1_DRAW_TEXT_OPTIONS_NONE);
-            return;
-        }
-    }
-
-    f->SetTextAlignment(align);
-    rt->DrawText(s.c_str(), (UINT32)s.length(), f, D2D1::RectF(l, t, r, b), pBrush,
-                 clip ? D2D1_DRAW_TEXT_OPTIONS_CLIP : D2D1_DRAW_TEXT_OPTIONS_NONE);
-}
-
-void draw_batteryinfo_bi::clearLayoutCache()
-{
-    for (std::unordered_map<LayoutKey, IDWriteTextLayout*, LayoutHash>::iterator it = layoutCache.begin();
-         it != layoutCache.end(); ++it)
-    {
-        if (it->second)
-            it->second->Release();
-    }
-    layoutCache.clear();
+    rt->text({l, t, r, b}, s, f, c, align, clip);
 }
 
 void draw_batteryinfo_bi::bar(float l, float t, float w, float h, float fraction,
-                              const D2D1_COLOR_F &c)
+                              const ink_bi &c)
 {
-    float radius = h * 0.5f;
+    float radius = 1;
     fillRR(l, t, l + w, t + h, radius, pal.inset);
 
     if (fraction <= 0.0f)
@@ -557,17 +222,17 @@ void draw_batteryinfo_bi::card(float l, float t, float r, float b)
     strokeRR(l, t, r, b, CARD_R, pal.border, 1.0f);
 }
 
-void draw_batteryinfo_bi::eyebrow(init_dwrite_bi *dw, float x, float y, const std::wstring &s)
+void draw_batteryinfo_bi::eyebrow(typography_bi *type, float x, float y, const std::wstring &s)
 {
-    txt(dw->pTextFormatMicro, x, y, x + 400.0f, y + 13.0f, pal.faint, s);
+    txt(type->micro, x, y, x + 400.0f, y + 13.0f, pal.faint, s);
 }
 
-void draw_batteryinfo_bi::statCell(init_dwrite_bi *dw, float x, float y, float w,
+void draw_batteryinfo_bi::statCell(typography_bi *type, float x, float y, float w,
                                    const std::wstring &label, const std::wstring &value,
                                    bool missing)
 {
-    txt(dw->pTextFormatMicro, x, y, x + w, y + 13.0f, pal.faint, label);
-    txt(dw->pTextFormatStrong, x, y + 17.0f, x + w, y + 36.0f,
+    txt(type->micro, x, y, x + w, y + 13.0f, pal.faint, label);
+    txt(type->strong, x, y + 17.0f, x + w, y + 36.0f,
         missing ? pal.faint : pal.text, value);
 }
 
@@ -585,42 +250,42 @@ void draw_batteryinfo_bi::toggle(float x, float y, bool on, bool dimmed)
     }
 
     float knobX = on ? (x + TOGGLE_W - 3.0f - KNOB_R) : (x + 3.0f + KNOB_R);
-    fillEl(knobX, y + TOGGLE_H * 0.5f, KNOB_R, dimmed ? pal.disabled : pal.knob);
+    fillEl(knobX, y + TOGGLE_H * 0.5f, KNOB_R, dimmed ? pal.disabled : on ? pal.bg : pal.knob);
 }
 
-void draw_batteryinfo_bi::chip(init_dwrite_bi *dw, float x, float y, float w,
+void draw_batteryinfo_bi::chip(typography_bi *type, float x, float y, float w,
                                const std::wstring &label, bool on, bool dimmed)
 {
     if (dimmed)
     {
         fillRR(x, y, x + w, y + CHIP_H, CHIP_R, pal.inset);
         strokeRR(x, y, x + w, y + CHIP_H, CHIP_R, pal.border, 1.0f);
-        txt(dw->pTextFormatMicro, x, y, x + w, y + CHIP_H, pal.disabled, label,
-            DWRITE_TEXT_ALIGNMENT_CENTER);
+        txt(type->micro, x, y, x + w, y + CHIP_H, pal.disabled, label,
+            align_bi::center);
     }
     else if (on)
     {
         fillRR(x, y, x + w, y + CHIP_H, CHIP_R, accentColor);
-        txt(dw->pTextFormatMicro, x, y, x + w, y + CHIP_H, D2D1::ColorF(0xFFFFFF), label,
-            DWRITE_TEXT_ALIGNMENT_CENTER);
+        txt(type->micro, x, y, x + w, y + CHIP_H, pal.bg, label,
+            align_bi::center);
     }
     else
     {
         fillRR(x, y, x + w, y + CHIP_H, CHIP_R, pal.inset);
         strokeRR(x, y, x + w, y + CHIP_H, CHIP_R, pal.border, 1.0f);
-        txt(dw->pTextFormatMicro, x, y, x + w, y + CHIP_H, pal.faint, label,
-            DWRITE_TEXT_ALIGNMENT_CENTER);
+        txt(type->micro, x, y, x + w, y + CHIP_H, pal.faint, label,
+            align_bi::center);
     }
 }
 
-void draw_batteryinfo_bi::button(init_dwrite_bi *dw, float x, float y, float w,
+void draw_batteryinfo_bi::button(typography_bi *type, float x, float y, float w,
                                  const std::wstring &label, bool primary, bool hot)
 {
     if (primary)
     {
         fillRR(x, y, x + w, y + BTN_H, BTN_R, accentColor);
-        txt(dw->pTextFormatSmall, x, y, x + w, y + BTN_H, D2D1::ColorF(0xFFFFFF), label,
-            DWRITE_TEXT_ALIGNMENT_CENTER);
+        txt(type->small, x, y, x + w, y + BTN_H, pal.bg, label,
+            align_bi::center);
 
         if (hot)
             hoverRing(x, y, x + w, y + BTN_H, BTN_R);
@@ -631,72 +296,14 @@ void draw_batteryinfo_bi::button(init_dwrite_bi *dw, float x, float y, float w,
             hoverFill(x, y, x + w, y + BTN_H, BTN_R);
 
         strokeRR(x, y, x + w, y + BTN_H, BTN_R, hot ? pal.faint : pal.border, 1.0f);
-        txt(dw->pTextFormatSmall, x, y, x + w, y + BTN_H, pal.text, label,
-            DWRITE_TEXT_ALIGNMENT_CENTER);
+        txt(type->small, x, y, x + w, y + BTN_H, pal.text, label,
+            align_bi::center);
     }
 }
 
 void draw_batteryinfo_bi::logoMark(float x, float y, float size)
 {
-    ID2D1Factory *factory = nullptr;
-    rt->GetFactory(&factory);
-    if (!factory)
-        return;
-
-    ID2D1PathGeometry *geometry = nullptr;
-    if (FAILED(factory->CreatePathGeometry(&geometry)) || !geometry)
-    {
-        factory->Release();
-        return;
-    }
-
-    ID2D1GeometrySink *sink = nullptr;
-    if (FAILED(geometry->Open(&sink)) || !sink)
-    {
-        geometry->Release();
-        factory->Release();
-        return;
-    }
-
-    float s = size / 256.0f;
-    float oy = y + 10.0f * s;
-
-    struct wing
-    {
-        float cx1, cy1, ex1, ey1;
-        float cx2, cy2, ex2, ey2;
-    };
-
-    const wing wings[2] = {
-        {198.0f, 82.0f, 244.0f, 182.0f, 172.0f, 126.0f, 128.0f, 108.0f},
-        {58.0f, 82.0f, 12.0f, 182.0f, 84.0f, 126.0f, 128.0f, 108.0f}};
-
-    for (int i = 0; i < 2; ++i)
-    {
-        const wing &w = wings[i];
-
-        sink->BeginFigure(D2D1::Point2F(x + 128.0f * s, oy + 54.0f * s),
-                          D2D1_FIGURE_BEGIN_FILLED);
-
-        sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(
-            D2D1::Point2F(x + w.cx1 * s, oy + w.cy1 * s),
-            D2D1::Point2F(x + w.ex1 * s, oy + w.ey1 * s)));
-
-        sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(
-            D2D1::Point2F(x + w.cx2 * s, oy + w.cy2 * s),
-            D2D1::Point2F(x + w.ex2 * s, oy + w.ey2 * s)));
-
-        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-    }
-
-    sink->Close();
-    sink->Release();
-
-    pBrush->SetColor(pal.text);
-    rt->FillGeometry(geometry, pBrush);
-
-    geometry->Release();
-    factory->Release();
+    rt->mark(x, y, size, pal.text);
 }
 
 void draw_batteryinfo_bi::hoverRing(float l, float t, float r, float b, float radius)
@@ -709,7 +316,7 @@ void draw_batteryinfo_bi::hoverFill(float l, float t, float r, float b, float ra
     fillRR(l, t, r, b, radius, tint(pal.text, nightMode ? 0.07f : 0.045f));
 }
 
-void draw_batteryinfo_bi::pushHit(const D2D1_RECT_F &rect, int kind, int index, bool *state)
+void draw_batteryinfo_bi::pushHit(const rect_bi &rect, int kind, int index, bool *state)
 {
     hit_bi h;
     h.rect = rect;
@@ -721,6 +328,14 @@ void draw_batteryinfo_bi::pushHit(const D2D1_RECT_F &rect, int kind, int index, 
 
 void draw_batteryinfo_bi::setTab(selected_option tab)
 {
+    if (tab == SETTINGS)
+    {
+        editorPage = EDIT_LAYOUT;
+        expandedMetric = -1;
+        tabScroll[SETTINGS] = 0;
+        if (selectedTab == SETTINGS)
+            scrollOffsetY = 0;
+    }
     if (tab == selectedTab)
         return;
 
@@ -730,11 +345,20 @@ void draw_batteryinfo_bi::setTab(selected_option tab)
     contentHeight = 0.0f;
 }
 
+bool draw_batteryinfo_bi::backToOverlay()
+{
+    if (selectedTab != SETTINGS || editorPage == EDIT_LAYOUT)
+        return false;
+    setTab(SETTINGS);
+    return true;
+}
+
 void draw_batteryinfo_bi::setSettingsGroup(int g)
 {
     if (g < 0 || g >= GROUP_COUNT || g == settingsGroup)
         return;
 
+    expandedMetric = -1;
     settingsGroup = g;
     scrollOffsetY = 0.0f;
     contentHeight = 0.0f;
@@ -764,7 +388,8 @@ const draw_batteryinfo_bi::hit_bi *draw_batteryinfo_bi::findHit(POINT cursorPos)
     {
         const hit_bi &h = hits[i];
 
-        if (h.kind != HIT_TAB && h.rect.top < TABBAR_H)
+        if (h.kind != HIT_TAB && h.index != MASTER_TOGGLE_INDEX &&
+            (cursorPos.y < headerHeight || (footerActive && cursorPos.y >= viewHeight - FOOTER_H)))
             continue;
 
         if (inRect(h.rect, cursorPos))
@@ -835,7 +460,7 @@ bool draw_batteryinfo_bi::beginScrollDrag(POINT cursorPos)
         return true;
     }
 
-    float page = (viewHeight - TABBAR_H) * 0.85f;
+    float page = (viewHeight - headerHeight) * 0.85f;
     scrollBy(cursorPos.y < scrollThumbRect.top ? -page : page);
     return true;
 }
@@ -866,7 +491,7 @@ void draw_batteryinfo_bi::endScrollDrag()
 
 bool draw_batteryinfo_bi::beginGraphHeightDrag(POINT cursorPos, overlay_bi *ov)
 {
-    if (selectedTab != APPEARANCE)
+    if (selectedTab != APPEARANCE || cursorPos.y < headerHeight)
         return false;
 
     // Generous padding so the thin track is easy to grab.
@@ -894,15 +519,15 @@ void draw_batteryinfo_bi::updateGraphHeightDrag(POINT cursorPos, overlay_bi *ov)
     ov->graphHeightMultiplier = 0.5f + frac * 2.5f;
 }
 
-void draw_batteryinfo_bi::drawFooter(init_dwrite_bi *dw, const std::wstring &text)
+void draw_batteryinfo_bi::drawFooter(typography_bi *type, const std::wstring &text)
 {
     float top = viewHeight - FOOTER_H;
 
     fillR(0.0f, top, viewWidth, viewHeight, pal.bg);
     line(0.0f, top, viewWidth, top, pal.border, 1.0f);
 
-    txt(dw->pTextFormatMicro, 0.0f, top, viewWidth, viewHeight, pal.faint, text,
-        DWRITE_TEXT_ALIGNMENT_CENTER);
+    txt(type->micro, contentLeft(), top, contentRight(), viewHeight, pal.faint, text,
+        align_bi::center);
 
     footerActive = true;
 }
@@ -913,15 +538,15 @@ void draw_batteryinfo_bi::drawScrollbar()
 
     if (!scrollActive)
     {
-        scrollThumbRect = D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
+        scrollThumbRect = rect_bi(0.0f, 0.0f, 0.0f, 0.0f);
         return;
     }
 
-    scrollTrackTop = TABBAR_H + 4.0f;
+    scrollTrackTop = headerHeight + 4.0f;
     scrollTrackHeight = viewHeight - scrollTrackTop - 4.0f -
                         (footerActive ? FOOTER_H : 0.0f);
 
-    float visible = (viewHeight - TABBAR_H) / (contentHeight - TABBAR_H);
+    float visible = (viewHeight - headerHeight) / (contentHeight - headerHeight);
     if (visible > 1.0f)
         visible = 1.0f;
 
@@ -936,7 +561,7 @@ void draw_batteryinfo_bi::drawScrollbar()
     float width = scrollDragging ? 7.0f : 5.0f;
     float x = viewWidth - 5.0f - width;
 
-    scrollThumbRect = D2D1::RectF(x, barY, x + width, barY + scrollThumbHeight);
+    scrollThumbRect = rect_bi(x, barY, x + width, barY + scrollThumbHeight);
 
     fillRR(x + width * 0.5f - 1.5f, scrollTrackTop, x + width * 0.5f + 1.5f,
            scrollTrackTop + scrollTrackHeight, 1.5f, pal.inset);
@@ -945,54 +570,180 @@ void draw_batteryinfo_bi::drawScrollbar()
            scrollDragging ? accentText() : pal.disabled);
 }
 
-void draw_batteryinfo_bi::drawTabBar(ID2D1HwndRenderTarget *pRT, init_dwrite_bi *dw)
+float draw_batteryinfo_bi::sidebar() const
 {
-    rt = pRT;
-
-    D2D1_SIZE_F size = pRT->GetSize();
-    viewWidth = size.width;
-
-    fillR(0.0f, 0.0f, viewWidth, TABBAR_H, pal.bg);
-
-    logoMark(PAD, 15.0f, 26.0f);
-    txt(dw->pTextFormatStrong, PAD + 34.0f, 19.0f, PAD + 110.0f, 37.0f, pal.text, L"Kestrel");
-
-    const wchar_t *labels[TAB_COUNT] = {
-        i18n_bi::tr("tab.battery", L"Battery"),
-        i18n_bi::tr("tab.settings", L"Settings"),
-        i18n_bi::tr("tab.capture", L"Capture"),
-        i18n_bi::tr("tab.appearance", L"Appearance"),
-        i18n_bi::tr("tab.about", L"About")};
-    const float widths[TAB_COUNT] = {48.0f, 53.0f, 52.0f, 74.0f, 40.0f};
-
-    float x = 132.0f;
-    D2D1_COLOR_F active = accentText();
-
-    for (int i = 0; i < TAB_COUNT; ++i)
-    {
-        bool on = (selectedTab == (selected_option)i);
-        bool hot = isHovered(HIT_TAB, i);
-
-        txt(dw->pTextFormatValue, x, 19.0f, x + widths[i] + 6.0f, 37.0f,
-            on ? active : (hot ? pal.text : pal.muted), labels[i]);
-
-        if (on)
-            fillRR(x, 54.0f, x + widths[i], 56.0f, 1.0f, active);
-        else if (hot)
-            fillRR(x, 54.0f, x + widths[i], 56.0f, 1.0f, pal.borderStrong);
-
-        pushHit(D2D1::RectF(x - 8.0f, 0.0f, x + widths[i] + 8.0f, TABBAR_H), HIT_TAB, i, nullptr);
-
-        x += widths[i] + 22.0f;
-    }
-
-    line(0.0f, TABBAR_H, viewWidth, TABBAR_H, pal.borderStrong, 1.0f);
+    return viewWidth >= 780 ? 186.0f : 0.0f;
 }
 
-void draw_batteryinfo_bi::drawBatteryTab(ID2D1HwndRenderTarget *pRT, init_dwrite_bi *dw,
+void draw_batteryinfo_bi::navIcon(int page, float x, float y, ink_bi ink)
+{
+    auto segment = [&](float a, float b, float c, float d) {
+        line(x + a, y + b, x + c, y + d, ink, 1.5f);
+    };
+    if (page == BATTERY_INFO)
+    {
+        for (int i = 0; i < 4; ++i)
+        {
+            float l = x + (i % 2) * 10, t = y + (i / 2) * 10;
+            strokeRR(l, t, l + 7, t + 7, 2, ink, 1.5f);
+        }
+    }
+    else if (page == SETTINGS)
+    {
+        strokeRR(x, y + 1, x + 18, y + 14, 3, ink, 1.5f);
+        segment(6, 17, 12, 17);
+        segment(4, 9, 7, 6);
+        segment(7, 6, 10, 9);
+        segment(10, 9, 14, 5);
+    }
+    else if (page == CAPTURE)
+    {
+        strokeRR(x, y, x + 18, y + 18, 9, ink, 1.5f);
+        fillEl(x + 9, y + 9, 3, ink);
+    }
+    else if (page == APPEARANCE)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            float cy = 3 + 6 * i;
+            segment(0, cy, 18, cy);
+            fillEl(x + (i == 1 ? 13 : 5), y + cy, 2.5f, ink);
+        }
+    }
+    else
+    {
+        strokeRR(x, y, x + 18, y + 18, 9, ink, 1.5f);
+        fillEl(x + 9, y + 5, 1.2f, ink);
+        segment(9, 8, 9, 13);
+    }
+}
+
+void draw_batteryinfo_bi::drawTabBar(canvas_bi *target, typography_bi *type, overlay_bi *ov)
+{
+    rt = target;
+    const wchar_t *labels[TAB_COUNT] = {
+        i18n_bi::tr("tab.battery", L"Overview"),
+        i18n_bi::tr("tab.settings", L"Overlay"),
+        i18n_bi::tr("tab.capture", L"Recordings"),
+        i18n_bi::tr("tab.appearance", L"Settings"),
+        i18n_bi::tr("tab.about", L"About")};
+    float L = contentLeft(), R = contentRight();
+    fillR(0, 0, viewWidth, headerHeight, pal.bg);
+    if (sidebar())
+    {
+        float w = sidebar();
+        fillR(0, 0, w, viewHeight, pal.surface);
+        line(w, 0, w, viewHeight, pal.border, 1);
+        logoMark(21, 22, 34);
+        txt(type->header, 64, 17, w - 12, 61, pal.text, L"Kestrel");
+        for (int i = 0; i < TAB_COUNT; ++i)
+        {
+            float y = i == ABOUT_ME ? viewHeight - 68 : 96 + i * 49;
+            bool selected = i == selectedTab;
+            if (selected || isHovered(HIT_TAB, i))
+                fillRR(12, y, w - 12, y + 42, 7, selected ? pal.text : pal.inset);
+            auto fg = selected ? pal.bg : pal.muted;
+            navIcon(i, 26, y + 12, fg);
+            txt(selected ? type->strong : type->value, 56, y, w - 16, y + 42, fg, labels[i]);
+            pushHit({12, y, w - 12, y + 42}, HIT_TAB, i, nullptr);
+        }
+    }
+    else
+    {
+        logoMark(18, 9, 28);
+        float x = 54;
+        float step = (R - x) / (float)TAB_COUNT;
+        for (int i = 0; i < TAB_COUNT; ++i)
+        {
+            bool on = i == selectedTab;
+            if (on || isHovered(HIT_TAB, i))
+                fillRR(x, 8, x + step, 39, 5, on ? pal.text : pal.inset);
+            txt(type->small, x + 3, 8, x + step - 3, 39, on ? pal.bg : pal.muted, labels[i], align_bi::center);
+            pushHit({x, 6, x + step, 42}, HIT_TAB, i, nullptr);
+            x += step;
+        }
+    }
+    float y = sidebar() ? 39 : 76;
+    txt(type->title, L, y - 21, R - 200, y + 21, pal.text, labels[selectedTab]);
+    if (ov)
+    {
+        txt(type->small, R - 206, y - 16, R - TOGGLE_W - 12, y + 16, pal.muted,
+            i18n_bi::tr("settings.show_overlay", L"Show overlay"), align_bi::right);
+        toggle(R - TOGGLE_W, y - TOGGLE_H / 2, ov->show_on_screen_display, false);
+        pushHit({R - 180, y - 19, R, y + 19}, HIT_TOGGLE, MASTER_TOGGLE_INDEX, &ov->show_on_screen_display);
+    }
+    line(L, headerHeight - 1, R, headerHeight - 1, pal.border, 1);
+}
+
+void draw_batteryinfo_bi::sampleOverview(const resource_usage_bi &ru)
+{
+    ULONGLONG now = GetTickCount64();
+    for (auto &series : overview)
+        series.advance(now, 1000);
+    if (!ru.cpuInfo.UsagePercent.empty())
+        overview[0].push(ru.cpuInfo.UsageValue);
+    if (!ru.gpuInfo.gpuLoad.empty() && !ru.gpuInfo.gpuName.empty())
+        overview[1].push(ru.gpuInfo.gpuLoadValue);
+    if (!ru.ramInfo.dwMemoryLoad.empty())
+        overview[2].push(ru.ramInfo.loadValue);
+}
+
+float draw_batteryinfo_bi::drawOverview(typography_bi *type, float L, float R, float y)
+{
+    const wchar_t *names[] = {L"CPU", L"GPU", L"RAM"};
+    float width = (R - L - 24) / 3;
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto &series = overview[i];
+        float x = L + i * (width + 12);
+        card(x, y, x + width, y + 142);
+        float a = x + 18, b = x + width - 18;
+        txt(type->strong, a, y + 15, b, y + 35, pal.muted, names[i]);
+        bool available = series.size() && series.position(series.size() - 1) > 0.98f;
+        txt(type->display, a, y + 37, b, y + 82, pal.text,
+            available ? wfmt(L"%.0f%%", series.current()) : L"—");
+        line(a, y + 121, b, y + 121, pal.border, 1);
+        float lastX = 0, lastY = 0;
+        for (size_t j = 0; j < series.size(); ++j)
+        {
+            float sx = a + series.position(j) * (b - a);
+            float sy = y + 121 - 34 * (float)std::clamp(series.at(j) / 100.0, 0.0, 1.0);
+            if (series.connected(j))
+                line(lastX, lastY, sx, sy, pal.muted, 1.6f);
+            if (j + 1 == series.size() && available)
+                fillEl(sx, sy, 2.5f, pal.text);
+            lastX = sx;
+            lastY = sy;
+        }
+    }
+
+    y += 164;
+    const wchar_t *actions[] = {
+        i18n_bi::tr("home.layout", L"Customize overlay"),
+        i18n_bi::tr("home.runs", L"Record or compare runs")};
+    const wchar_t *descriptions[] = {
+        i18n_bi::tr("home.layout_hint", L"Choose a preset and preview its metrics"),
+        i18n_bi::tr("home.runs_hint", L"Review FPS, frame times and energy use")};
+    for (int i = 0; i < 2; ++i)
+    {
+        float top = y + 76 * i;
+        if (isHovered(HIT_SHORTCUT, i))
+            fillRR(L, top, R, top + 74, CARD_R, pal.surface);
+        navIcon(i + 1, L + 12, top + 28, pal.text);
+        txt(type->strong, L + 48, top + 15, R - 44, top + 35, pal.text, actions[i]);
+        txt(type->small, L + 48, top + 38, R - 44, top + 58, pal.faint, descriptions[i]);
+        line(R - 23, top + 32, R - 18, top + 37, pal.muted, 1.5f);
+        line(R - 18, top + 37, R - 23, top + 42, pal.muted, 1.5f);
+        line(L, top + 75, R, top + 75, pal.border, 1);
+        pushHit({L, top, R, top + 74}, HIT_SHORTCUT, i, nullptr);
+    }
+    return y + 176;
+}
+
+void draw_batteryinfo_bi::drawBatteryTab(canvas_bi *target, typography_bi *type,
                                          batteryinfo_bi *bi)
 {
-    beginFrame(pRT);
+    beginFrame(target);
 
     float L = contentLeft();
     float R = contentRight();
@@ -1000,129 +751,140 @@ void draw_batteryinfo_bi::drawBatteryTab(ID2D1HwndRenderTarget *pRT, init_dwrite
     float IR = R - CARD_PAD;
     float IW = IR - IX;
     float shift = -scrollOffsetY;
-
+    float start = drawOverview(type, L, R, headerHeight + PAD + shift);
     if (!bi || !bi->present)
     {
-        float top = TABBAR_H + PAD + shift;
-        card(L, top, R, top + 96.0f);
-        txt(dw->pTextFormatStrong, IX, top + 24.0f, IR, top + 44.0f, pal.text,
+        txt(type->strong, L, start, R, start + 26, pal.text,
+            i18n_bi::tr("home.shortcuts", L"Keyboard shortcuts"));
+        const wchar_t *actions[] = {i18n_bi::tr("home.toggle", L"Show or hide overlay"),
+            i18n_bi::tr("home.record", L"Start or stop recording"), i18n_bi::tr("home.preset", L"Switch presets")};
+        const wchar_t *keys[] = {L"Ctrl + Alt + H", L"Ctrl + Alt + B", L"Ctrl + Alt + 1 / 2 / 3"};
+        for (int i = 0; i < 3; ++i)
+        {
+            float top = start + 41 + i * 40;
+            txt(type->value, L, top, R - 180, top + 29, pal.muted, actions[i]);
+            txt(type->mono, R - 180, top, R, top + 29, pal.text, keys[i], align_bi::right);
+        }
+        txt(type->small, L, start + 184, R, start + 209, pal.faint,
             i18n_bi::tr("batt.none", L"No battery detected"));
-        txt(dw->pTextFormatLabel, IX, top + 50.0f, IR, top + 68.0f, pal.muted,
-            i18n_bi::tr("batt.none.desc",
-                L"The battery device did not answer. Kestrel still reads CPU, GPU and memory."));
-        contentHeight = top + 96.0f + scrollOffsetY + PAD;
+        contentHeight = start + 209 + scrollOffsetY + PAD;
         clampScroll();
+        drawScrollbar();
         return;
     }
 
     bool charging = bi->info_1s.charging;
     bool discharging = bi->info_1s.discharging;
 
-    const D2D1_COLOR_F &stateColor = charging ? pal.ok : (discharging ? pal.warn : pal.muted);
+    const ink_bi &stateColor = charging ? pal.ok : (discharging ? pal.warn : pal.muted);
     std::wstring stateText = charging ? i18n_bi::tr("batt.charging", L"Charging")
                                       : (discharging ? i18n_bi::tr("batt.discharging", L"Discharging")
                                                      : i18n_bi::tr("batt.idle", L"Idle"));
 
-    float y = TABBAR_H + PAD + shift;
+    float y = start;
 
     card(L, y, R, y + 136.0f);
-    eyebrow(dw, IX, y + 16.0f, i18n_bi::tr("batt.charge", L"CHARGE"));
+    eyebrow(type, IX, y + 16.0f, i18n_bi::tr("batt.charge", L"CHARGE"));
 
     if (bi->info_1s.chargeValid)
     {
         std::wstring whole = wfmt(L"%.0f", bi->info_1s.chargePercent);
-        txt(dw->pTextFormatDisplay, IX, y + 31.0f, IX + 120.0f, y + 73.0f, pal.text, whole);
+        txt(type->display, IX, y + 31.0f, IX + 120.0f, y + 73.0f, pal.text, whole);
 
-        float offset = (float)whole.length() * 19.0f + 4.0f;
-        txt(dw->pTextFormatHeader, IX + offset, y + 50.0f, IX + offset + 30.0f, y + 72.0f,
+        float offset = rt->measure(whole, type->display) + 3;
+        txt(type->header, IX + offset, y + 50.0f, IX + offset + 30.0f, y + 72.0f,
             pal.muted, L"%");
     }
     else
     {
-        txt(dw->pTextFormatDisplay, IX, y + 31.0f, IX + 120.0f, y + 73.0f, pal.faint, L"\u2014");
+        txt(type->display, IX, y + 31.0f, IX + 120.0f, y + 73.0f, pal.faint, L"\u2014");
     }
 
     float pillW = 100.0f;
     fillRR(IR - pillW, y + 18.0f, IR, y + 42.0f, 12.0f, tint(stateColor, 0.16f));
-    txt(dw->pTextFormatLabel, IR - pillW, y + 18.0f, IR, y + 42.0f, stateColor, stateText,
-        DWRITE_TEXT_ALIGNMENT_CENTER);
+    txt(type->label, IR - pillW, y + 18.0f, IR, y + 42.0f, stateColor, stateText,
+        align_bi::center);
 
     if (bi->info_1s.rateValid)
     {
-        txt(dw->pTextFormatHeader, IR - 200.0f, y + 47.0f, IR, y + 73.0f, pal.text,
-            wfmt(L"%.1f W", bi->info_1s.rateW), DWRITE_TEXT_ALIGNMENT_TRAILING);
+        txt(type->header, IR - 200.0f, y + 47.0f, IR, y + 73.0f, pal.text,
+            wfmt(L"%.1f W", bi->info_1s.rateW), align_bi::right);
     }
     else
     {
-        txt(dw->pTextFormatHeader, IR - 200.0f, y + 47.0f, IR, y + 73.0f, pal.faint, L"\u2014",
-            DWRITE_TEXT_ALIGNMENT_TRAILING);
+        txt(type->header, IR - 200.0f, y + 47.0f, IR, y + 73.0f, pal.faint, L"\u2014",
+            align_bi::right);
     }
 
     float fraction = bi->info_1s.chargeValid ? (float)(bi->info_1s.chargePercent / 100.0) : 0.0f;
-    bar(IX, y + 91.0f, IW, 10.0f, fraction, accentColor);
+    int segments = (int)(IW / 10);
+    float step = IW / segments;
+    for (int i = 0; i < segments; ++i)
+        fillR(IX + i * step, y + 87, IX + (i + 1) * step - 2, y + 101,
+              i < (int)std::round(segments * fraction) ? pal.text : pal.border);
 
     if (bi->info_1s.remainingValid && bi->info_static.capacityValid)
     {
-        txt(dw->pTextFormatLabel, IX, y + 109.0f, IX + 260.0f, y + 124.0f, pal.muted,
+        txt(type->label, IX, y + 109.0f, IX + 260.0f, y + 124.0f, pal.muted,
             wfmt(L"%.1f Wh of %.1f Wh", bi->info_1s.remainingWh, bi->info_static.fullChargedWh));
     }
 
     int left = discharging ? bi->info_10s.minutesToEmpty : bi->info_10s.minutesToFull;
     if (left >= 0)
     {
-        txt(dw->pTextFormatLabel, IR - 220.0f, y + 109.0f, IR, y + 124.0f, pal.muted,
+        txt(type->label, IR - 220.0f, y + 109.0f, IR, y + 124.0f, pal.muted,
             wfmt(discharging ? i18n_bi::trf("batt.time_left", L"%ls left")
                              : i18n_bi::trf("batt.time_to_full", L"%ls to full"),
                  minutesText(left).c_str()),
-            DWRITE_TEXT_ALIGNMENT_TRAILING);
+            align_bi::right);
     }
 
     y += 136.0f + CARD_GAP;
 
     card(L, y, R, y + 108.0f);
-    eyebrow(dw, IX, y + 16.0f, i18n_bi::tr("batt.health", L"HEALTH"));
+    eyebrow(type, IX, y + 16.0f, i18n_bi::tr("batt.health", L"HEALTH"));
 
     if (bi->info_static.wearValid)
     {
         double health = 100.0 - bi->info_static.wearPercent;
 
-        const D2D1_COLOR_F &wearColor = (bi->info_static.wearPercent < 15.0)
+        const ink_bi &wearColor = (bi->info_static.wearPercent < 15.0)
                                             ? pal.ok
                                             : (bi->info_static.wearPercent < 30.0 ? pal.warn : pal.bad);
 
-        txt(dw->pTextFormatHeader, IX, y + 32.0f, IX + 70.0f, y + 56.0f, pal.text,
+        txt(type->header, IX, y + 32.0f, IX + 70.0f, y + 56.0f, pal.text,
             wfmt(L"%.0f%%", health));
-        txt(dw->pTextFormatSmall, IX + 52.0f, y + 37.0f, IX + 260.0f, y + 55.0f, pal.muted,
+        txt(type->small, IX + 52.0f, y + 37.0f, IX + 260.0f, y + 55.0f, pal.muted,
             i18n_bi::tr("batt.of_design", L"of design capacity"));
-        txt(dw->pTextFormatLabel, IR - 160.0f, y + 37.0f, IR, y + 55.0f, wearColor,
+        txt(type->label, IR - 160.0f, y + 37.0f, IR, y + 55.0f, wearColor,
             wfmt(i18n_bi::trf("batt.wear", L"%.0f%% wear"), bi->info_static.wearPercent),
-            DWRITE_TEXT_ALIGNMENT_TRAILING);
+            align_bi::right);
 
         bar(IX, y + 67.0f, IW, 8.0f, (float)(health / 100.0), wearColor);
     }
     else
     {
-        txt(dw->pTextFormatSmall, IX, y + 40.0f, IR, y + 58.0f, pal.faint,
+        txt(type->small, IX, y + 40.0f, IR, y + 58.0f, pal.faint,
             i18n_bi::tr("batt.no_design", L"This battery does not report a design capacity."));
     }
 
     if (bi->info_static.cycleCountValid)
     {
-        txt(dw->pTextFormatLabel, IX, y + 85.0f, IX + 200.0f, y + 100.0f, pal.muted,
+        txt(type->label, IX, y + 85.0f, IX + 200.0f, y + 100.0f, pal.muted,
             wfmt(i18n_bi::trf("batt.cycles", L"%d cycles"), bi->info_static.cycleCount));
     }
     else
     {
-        txt(dw->pTextFormatLabel, IX, y + 85.0f, IX + 200.0f, y + 100.0f, pal.faint,
+        txt(type->label, IX, y + 85.0f, IX + 200.0f, y + 100.0f, pal.faint,
             i18n_bi::tr("batt.cycles_unavailable", L"cycle count unavailable"));
     }
 
     if (bi->info_static.capacityValid)
     {
-        txt(dw->pTextFormatLabel, IR - 280.0f, y + 85.0f, IR, y + 100.0f, pal.muted,
+        txt(type->label, IR - 280.0f, y + 85.0f, IR, y + 100.0f, pal.muted,
             wfmt(i18n_bi::trf("batt.design_full", L"%.1f Wh design \u00B7 %.1f Wh full"),
                  bi->info_static.designedWh, bi->info_static.fullChargedWh),
-            DWRITE_TEXT_ALIGNMENT_TRAILING);
+            align_bi::right);
     }
 
     y += 108.0f + CARD_GAP;
@@ -1165,38 +927,38 @@ void draw_batteryinfo_bi::drawBatteryTab(ID2D1HwndRenderTarget *pRT, init_dwrite
     float detailH = 41.0f + (float)detailRows * 48.0f + 14.0f;
 
     card(L, y, R, y + detailH);
-    eyebrow(dw, IX, y + 16.0f, i18n_bi::tr("batt.details", L"DETAILS"));
+    eyebrow(type, IX, y + 16.0f, i18n_bi::tr("batt.details", L"DETAILS"));
 
     for (int i = 0; i < detailCount; ++i)
     {
         float cx = IX + (float)(i % cols) * (colW + gap);
         float cy = y + 41.0f + (float)(i / cols) * 48.0f;
 
-        statCell(dw, cx, cy, colW, details[i].label, details[i].value, details[i].missing);
+        statCell(type, cx, cy, colW, details[i].label, details[i].value, details[i].missing);
     }
 
     y += detailH + CARD_GAP;
 
     card(L, y, R, y + 124.0f);
-    eyebrow(dw, IX, y + 16.0f, i18n_bi::tr("batt.alerts", L"ALERTS"));
+    eyebrow(type, IX, y + 16.0f, i18n_bi::tr("batt.alerts", L"ALERTS"));
 
     bool alerts = bi->info_static.alertsValid;
 
-    txt(dw->pTextFormatValue, IX, y + 41.0f, IX + 240.0f, y + 61.0f, pal.text,
+    txt(type->value, IX, y + 41.0f, IX + 240.0f, y + 61.0f, pal.text,
         i18n_bi::tr("batt.low", L"Low battery"));
-    txt(dw->pTextFormatSmall, IR - 160.0f, y + 41.0f, IR, y + 61.0f,
+    txt(type->small, IR - 160.0f, y + 41.0f, IR, y + 61.0f,
         alerts ? pal.muted : pal.faint,
         alerts ? wfmt(L"%.1f Wh", bi->info_static.alert1Wh) : i18n_bi::tr("batt.not_set", L"Not set"),
-        DWRITE_TEXT_ALIGNMENT_TRAILING);
+        align_bi::right);
 
     line(IX, y + 72.0f, IR, y + 72.0f, pal.border, 1.0f);
 
-    txt(dw->pTextFormatValue, IX, y + 83.0f, IX + 240.0f, y + 103.0f, pal.text,
+    txt(type->value, IX, y + 83.0f, IX + 240.0f, y + 103.0f, pal.text,
         i18n_bi::tr("batt.critical", L"Critical battery"));
-    txt(dw->pTextFormatSmall, IR - 160.0f, y + 83.0f, IR, y + 103.0f,
+    txt(type->small, IR - 160.0f, y + 83.0f, IR, y + 103.0f,
         alerts ? pal.muted : pal.faint,
         alerts ? wfmt(L"%.1f Wh", bi->info_static.alert2Wh) : i18n_bi::tr("batt.not_set", L"Not set"),
-        DWRITE_TEXT_ALIGNMENT_TRAILING);
+        align_bi::right);
 
     y += 124.0f + CARD_GAP;
 
@@ -1226,14 +988,14 @@ void draw_batteryinfo_bi::drawBatteryTab(ID2D1HwndRenderTarget *pRT, init_dwrite
     float identityH = 41.0f + (float)idRows * 48.0f + 14.0f;
 
     card(L, y, R, y + identityH);
-    eyebrow(dw, IX, y + 16.0f, i18n_bi::tr("batt.battery", L"BATTERY"));
+    eyebrow(type, IX, y + 16.0f, i18n_bi::tr("batt.battery", L"BATTERY"));
 
     for (int i = 0; i < identityCount; ++i)
     {
         float cx = IX + (float)(i % idCols) * (idColW + gap);
         float cy = y + 41.0f + (float)(i / idCols) * 48.0f;
 
-        statCell(dw, cx, cy, idColW, identity[i].label, identity[i].value, identity[i].missing);
+        statCell(type, cx, cy, idColW, identity[i].label, identity[i].value, identity[i].missing);
     }
 
     y += identityH + PAD;
@@ -1241,7 +1003,7 @@ void draw_batteryinfo_bi::drawBatteryTab(ID2D1HwndRenderTarget *pRT, init_dwrite
     contentHeight = y + scrollOffsetY + FOOTER_H;
     clampScroll();
 
-    drawFooter(dw, i18n_bi::tr("batt.footer",
+    drawFooter(type, i18n_bi::tr("batt.footer",
         L"Windows owns these thresholds. Kestrel only reads them."));
     drawScrollbar();
 }
@@ -1273,11 +1035,11 @@ int draw_batteryinfo_bi::buildGroupRows(int group, overlay_bi *ov, resource_usag
         out.push_back(r);
         r = {i18n_bi::tr("metric.network", L"Network speeds"),
              &ov->hud.showNetwork, nullptr, MC_NONE, true,
-             i18n_bi::tr("metric.network.desc", L"Download and upload speeds (DW:/UP:)")};
+             i18n_bi::tr("metric.network.desc", L"Download and upload speeds (DW:/UP:)"), HUD_M_NETDOWN};
         out.push_back(r);
         r = {i18n_bi::tr("metric.disk", L"Disk usage"),
              &ov->hud.showDisk, nullptr, MC_NONE, true,
-             i18n_bi::tr("metric.disk.desc", L"Disk space used on the system drive (DSK:)")};
+             i18n_bi::tr("metric.disk.desc", L"Disk space used on the system drive (DSK:)"), HUD_M_DISK};
         out.push_back(r);
         break;
 
@@ -1297,7 +1059,7 @@ int draw_batteryinfo_bi::buildGroupRows(int group, overlay_bi *ov, resource_usag
         r = {i18n_bi::tr("metric.gpu_ms", L"GPU milliseconds"),
              &ov->hud.metrics[HUD_M_GPUMS].show,
              &ov->hud.metrics[HUD_M_GPUMS].graphed, MC_GPUMS, frameOk,
-             i18n_bi::tr("metric.gpu_ms.desc", L"GPU render time per frame (GPU: ms)"),
+             i18n_bi::tr("metric.gpu_ms.desc", L"Estimated GPU time per frame (GPU: ms)"),
              HUD_M_GPUMS};
         out.push_back(r);
         r = {i18n_bi::tr("metric.bottleneck", L"CPU or GPU bound"),
@@ -1526,7 +1288,18 @@ void draw_batteryinfo_bi::applyPreset(int preset, overlay_bi *ov, resource_usage
     ov->hud.showDisplay = true;
     ov->hud.showChargerDeficit = true;
 
-    if (preset == 0)
+    for (auto &metric : ov->hud.metrics)
+        metric.showLabel = metric.showRange = true;
+
+    if (preset == 3)
+    {
+        ov->hud.showDisplay = false;
+        ov->hud.showChargerDeficit = false;
+        auto &fps = ov->hud.metrics[HUD_M_FPS];
+        fps.show = true;
+        fps.showLabel = fps.showRange = false;
+    }
+    else if (preset == 0)
     {
         ov->hud.metrics[HUD_M_FPS].show = true;
         ru->cpuInfo.show_UsagePercent = true;
@@ -1588,6 +1361,12 @@ void draw_batteryinfo_bi::snapshotRows(overlay_bi *ov, resource_usage_bi *ru,
                 out.push_back(*rows[i].graph);
         }
     }
+    // Append flags to keep 1.6's saved row bitmaps readable.
+    for (const auto &m : ov->hud.metrics)
+    {
+        out.push_back(m.showLabel);
+        out.push_back(m.showRange);
+    }
 }
 
 void draw_batteryinfo_bi::restoreRows(overlay_bi *ov, resource_usage_bi *ru,
@@ -1617,6 +1396,16 @@ void draw_batteryinfo_bi::restoreRows(overlay_bi *ov, resource_usage_bi *ru,
                 ++index;
             }
         }
+    }
+    for (auto &m : ov->hud.metrics)
+    {
+        if (index + 1 >= in.size())
+        {
+            m.showLabel = m.showRange = true;
+            continue;
+        }
+        m.showLabel = in[index++];
+        m.showRange = in[index++];
     }
 }
 
@@ -1655,7 +1444,7 @@ void draw_batteryinfo_bi::applyLayout(const std::string &s, overlay_bi *ov,
     std::vector<bool> expected;
     snapshotRows(ov, ru, bi, expected);
 
-    if ((int)expected.size() != count)
+    if ((int)expected.size() != count && (int)expected.size() - 2 * HUD_M_COUNT != count)
         return;
 
     std::vector<bool> in;
@@ -1677,7 +1466,7 @@ int draw_batteryinfo_bi::detectPreset(overlay_bi *ov, resource_usage_bi *ru,
 
     int found = -1;
 
-    for (int p = 0; p < 3; ++p)
+    for (int p = 0; p < 4; ++p)
     {
         applyPreset(p, ov, ru, bi);
 
@@ -1696,79 +1485,7 @@ int draw_batteryinfo_bi::detectPreset(overlay_bi *ov, resource_usage_bi *ru,
     return found;
 }
 
-void draw_batteryinfo_bi::drawPanelText(init_dwrite_bi *dw, const std::string &text,
-                                        float startColumn, float x, float y,
-                                        float clipRight, const D2D1_COLOR_F &color,
-                                        const D2D1_COLOR_F &bracketColor, float advance)
-{
-    if (text.empty() || !dw->pTextFormatPanel)
-        return;
-
-    size_t i = 0;
-    size_t cell = 0;
-    while (i < text.size())
-    {
-        bool isBracket = (text[i] == '[' || text[i] == ']');
-
-        size_t j = i;
-        while (j < text.size() && ((text[j] == '[' || text[j] == ']') == isBracket))
-            ++j;
-
-        std::string chunk = text.substr(i, j - i);
-        std::wstring run = widen(chunk);
-
-        float runX = x + (startColumn + (float)cell) * advance;
-
-        pBrush->SetColor(isBracket ? bracketColor : color);
-
-        D2D1_RECT_F rect = D2D1::RectF(runX, y, clipRight, y + 40.0f);
-        rt->DrawText(run.c_str(), (UINT32)run.size(), dw->pTextFormatPanel, rect, pBrush,
-                     D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
-
-        cell += hud_display_width(chunk);
-        i = j;
-    }
-}
-
-void draw_batteryinfo_bi::drawPanelSeries(const hud_series_bi &series, double scaleMax,
-                                          float left, float right, float top, float axisY,
-                                          const D2D1_COLOR_F &color)
-{
-    size_t n = series.size();
-    if (n < 2 || scaleMax <= 0.0)
-        return;
-
-    float height = axisY - top;
-    float step = (right - left) / (float)(HUD_SAMPLE_COUNT - 1);
-
-    float prevX = 0.0f;
-    float prevY = 0.0f;
-
-    for (size_t i = 0; i < n; ++i)
-    {
-        double v = series.at(i);
-        if (v < 0.0)
-            v = 0.0;
-
-        float px = right - (float)(n - 1 - i) * step;
-        float py = axisY - (float)(v / scaleMax) * height;
-
-        if (px < left)
-        {
-            prevX = px;
-            prevY = py;
-            continue;
-        }
-
-        if (i > 0 && prevX >= left)
-            line(prevX, prevY, px, py, color, 1.0f);
-
-        prevX = px;
-        prevY = py;
-    }
-}
-
-D2D1_SIZE_F draw_batteryinfo_bi::measureOverlayPanel(overlay_bi *ov) const
+size_bi draw_batteryinfo_bi::measureOverlayPanel(overlay_bi *ov) const
 {
     const hud_layout_bi &lay = ov->layout;
 
@@ -1776,34 +1493,14 @@ D2D1_SIZE_F draw_batteryinfo_bi::measureOverlayPanel(overlay_bi *ov) const
     ov->hud.buildLayoutInto(elements);
 
     if (elements.empty())
-        return D2D1::SizeF(200.0f, 40.0f);
+        return size_bi(200.0f, 40.0f);
 
-    float height = lay.padTop;
-    bool lastWasGraph = false;
+    float height = ov->measureLayout(elements) + lay.padBottom;
 
-    for (size_t i = 0; i < elements.size(); ++i)
-    {
-        if (elements[i].kind == HUD_EL_ROW)
-        {
-            height += lay.lineHeight;
-            lastWasGraph = false;
-        }
-        else
-        {
-            height += lay.graphTopNudge + lay.graphHeight * ov->graphHeightMultiplier + lay.graphGap;
-            lastWasGraph = true;
-        }
-    }
-
-    if (lastWasGraph)
-        height -= lay.graphGap;
-
-    height += lay.padBottom;
-
-    return D2D1::SizeF(lay.panelWidthFor(ov->hud.columnsFor(elements)), height);
+    return size_bi(lay.panelWidthFor(ov->hud.columnsFor(elements)), height);
 }
 
-void draw_batteryinfo_bi::drawOverlayPreview(init_dwrite_bi *dw, overlay_bi *ov,
+void draw_batteryinfo_bi::drawOverlayPreview(typography_bi *type, overlay_bi *ov,
                                              resource_usage_bi *ru,
                                              float l, float t, float r, float b)
 {
@@ -1811,24 +1508,19 @@ void draw_batteryinfo_bi::drawOverlayPreview(init_dwrite_bi *dw, overlay_bi *ov,
 
     const hud_layout_bi &lay = ov->layout;
     const hud_theme_bi &th = ov->theme;
-
-    if (!dw->ensurePanelFormat(lay.charAdvance, lay.lineHeight))
-        return;
-
-    std::vector<hud_element_bi> elements;
-    ov->hud.buildLayoutInto(elements);
+    const auto &elements = panelScratch;
 
     if (elements.empty())
     {
         fillRR(l, t, l + 200.0f, t + 40.0f, lay.cornerRadius, th.panel);
-        txt(dw->pTextFormatLabel, l + 12.0f, t, l + 200.0f, t + 40.0f,
-            D2D1::ColorF(0x8C8C8C), i18n_bi::tr("preview.nothing", L"Nothing enabled"));
+        txt(type->label, l + 12.0f, t, l + 200.0f, t + 40.0f,
+            ink_bi(0x8C8C8C), i18n_bi::tr("preview.nothing", L"Nothing enabled"));
         return;
     }
 
     int columns = ov->hud.columnsFor(elements);
 
-    D2D1_SIZE_F panel = measureOverlayPanel(ov);
+    size_bi panel = size_bi(lay.panelWidthFor(columns), ov->measureLayout(elements) + lay.padBottom);
     float panelW = panel.width;
     float panelH = panel.height;
 
@@ -1841,377 +1533,213 @@ void draw_batteryinfo_bi::drawOverlayPreview(init_dwrite_bi *dw, overlay_bi *ov,
         if (vertical < scale)
             scale = vertical;
     }
-    if (scale < 0.25f)
-        scale = 0.25f;
 
-    rt->PushAxisAlignedClip(D2D1::RectF(l, t, r, b), D2D1_ANTIALIAS_MODE_ALIASED);
-
-    if (scale < 0.999f)
-    {
-        rt->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, D2D1::Point2F(l, t)));
-        previewScale = scale;
-    }
-    else
-    {
-        previewScale = 1.0f;
-    }
-
-    fillRR(l, t, l + panelW, t + panelH, lay.cornerRadius, th.panel);
-
-    float y = t + lay.padTop;
-    float left = l + lay.padLeft;
-    float right = l + panelW - lay.padRight;
-
-    for (size_t i = 0; i < elements.size(); ++i)
-    {
-        const hud_element_bi &el = elements[i];
-
-        if (el.kind == HUD_EL_ROW)
-        {
-            const D2D1_COLOR_F &rowColor = ov->resolveColor(el.row.color);
-            float textY = y - dw->panelGlyphTopOffset;
-
-            drawPanelText(dw, el.row.left, 0.0f, left, textY, l + panelW,
-                          rowColor, th.bracket, lay.charAdvance);
-
-            if (!el.row.right.empty())
-            {
-                float column = (float)columns - (float)el.row.right.size();
-                if (column < 0.0f)
-                    column = 0.0f;
-
-                drawPanelText(dw, el.row.right, column, left, textY, l + panelW,
-                              rowColor, th.bracket, lay.charAdvance);
-            }
-
-            y += lay.lineHeight;
-        }
-        else
-        {
-            float top = y + lay.graphTopNudge;
-            float axisY = top + lay.graphHeight * ov->graphHeightMultiplier;
-
-            int divisions = lay.gridDivisions > 0 ? lay.gridDivisions : 1;
-            float span = (right - left) - 1.0f;
-            float stepX = span / (float)divisions;
-
-            for (int d = 0; d <= divisions; ++d)
-            {
-                bool isEdge = (d == 0 || d == divisions);
-                float gx = left + 0.5f + (float)d * stepX;
-                line(gx, top, gx, axisY, isEdge ? th.axis : th.grid, lay.gridStroke);
-            }
-
-            line(left, axisY, right, axisY, th.axis, lay.axisStroke);
-
-            double scaleMax = 0.0;
-            for (int m = 0; m < HUD_M_COUNT; ++m)
-            {
-                const hud_metric_bi &metric = ov->hud.metrics[m];
-                if (metric.graph == el.graph && metric.show && metric.graphed &&
-                    metric.available && metric.series.maximum() > scaleMax)
-                {
-                    scaleMax = metric.series.maximum();
-                }
-            }
-
-            if (scaleMax <= 0.0)
-                scaleMax = 1.0;
-
-            for (int m = 0; m < HUD_M_COUNT; ++m)
-            {
-                const hud_metric_bi &metric = ov->hud.metrics[m];
-                if (metric.graph != el.graph || !metric.show || !metric.graphed ||
-                    !metric.available)
-                    continue;
-
-                drawPanelSeries(metric.series, scaleMax, left, right, top, axisY,
-                                ov->resolveColor(metric.color));
-
-                std::string lbl = std::format("{} {:.1f} {}",
-                                               metric.label, metric.series.current(), metric.unit);
-                std::wstring wlbl = widen(lbl);
-                float lblW = (float)hud_display_width(lbl) * 5.5f;
-                float lx = right - lblW - 2.0f;
-                float ly = top + 2.0f;
-                if (lx >= left)
-                {
-                    fillRR(lx, ly, lx + lblW, ly + 14.0f, 3.0f,
-                           D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.65f));
-                    txt(dw->pTextFormatMicro, lx + 1.0f, ly, lx + lblW, ly + 14.0f,
-                        D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.9f), wlbl);
-                }
-            }
-
-            y = axisY + lay.graphGap;
-        }
-    }
-
-    rt->SetTransform(D2D1::Matrix3x2F::Identity());
-    rt->PopAxisAlignedClip();
+    auto preview = rt->view({l, t, r, b}, scale);
+    ov->paintPanel(preview, elements);
 }
 
-
-void draw_batteryinfo_bi::drawSettingsTab(ID2D1HwndRenderTarget *pRT, init_dwrite_bi *dw,
+void draw_batteryinfo_bi::drawSettingsTab(canvas_bi *target, typography_bi *type,
                                           overlay_bi *ov, resource_usage_bi *ru,
                                           batteryinfo_bi *bi)
 {
-    beginFrame(pRT);
+    beginFrame(target);
 
-    static const wchar_t *GROUP_NAMES[] = {
+    const wchar_t *GROUP_NAMES[] = {
         i18n_bi::tr("group.overlay", L"Overlay"),
         i18n_bi::tr("group.frame", L"Frame timing"),
         i18n_bi::tr("group.gpu", L"GPU"),
         i18n_bi::tr("group.cpu", L"CPU"),
         i18n_bi::tr("group.battery", L"Battery"),
-        i18n_bi::tr("group.memory", L"Memory"),
-        i18n_bi::tr("group.behavior", L"Behavior")};
+        i18n_bi::tr("group.memory", L"Memory")};
 
-    static const wchar_t *GROUP_DESC[] = {
+    const wchar_t *GROUP_DESC[] = {
         i18n_bi::tr("group.overlay.desc", L"What the panel shows besides metrics."),
-        i18n_bi::tr("group.frame.desc", L"Frame rate and per-frame GPU time, from ETW."),
+        i18n_bi::tr("group.frame.desc", L"Frame rate and estimated GPU time."),
         i18n_bi::tr("group.gpu.desc", L"Adapter load and identity."),
         i18n_bi::tr("group.cpu.desc", L"Processor load, package power and identity."),
         i18n_bi::tr("group.battery.desc", L"Battery readings mirrored into the overlay."),
-        i18n_bi::tr("group.memory.desc", L"Physical, commit and virtual memory."),
-        i18n_bi::tr("group.behavior.desc", L"How Kestrel itself behaves.")};
+        i18n_bi::tr("group.memory.desc", L"Physical, commit and virtual memory.")};
 
-    static const wchar_t *PRESET_NAMES[] = {
+    const wchar_t *PRESET_NAMES[] = {
         i18n_bi::tr("preset.minimal", L"Minimal"),
         i18n_bi::tr("preset.gaming", L"Gaming"),
-        i18n_bi::tr("preset.everything", L"Everything")};
-    static const float PRESET_WIDTHS[] = {70.0f, 70.0f, 86.0f};
-
+        i18n_bi::tr("preset.everything", L"Everything"),
+        i18n_bi::tr("preset.fps", L"FPS only")};
     float L = contentLeft();
     float R = contentRight();
-    float shift = -scrollOffsetY;
-
-    bool overlayOn = ov->show_on_screen_display;
+    float y = headerHeight + PAD - scrollOffsetY;
     bool frameOk = ov->hud.metrics[HUD_M_FPS].available;
 
-    float y = TABBAR_H + 17.0f + shift;
+    auto finish = [&](float bottom) {
+        contentHeight = bottom + scrollOffsetY + PAD;
+        clampScroll();
+        drawScrollbar();
+    };
+    auto link = [&](const std::wstring &title, int page) {
+        bool hot = isHovered(HIT_EDITOR, page);
+        if (hot)
+            fillRR(L, y, R, y + 56, 6, pal.surface);
+        txt(type->strong, L + 10, y, R - 46, y + 56, pal.text, title);
+        line(R - 24, y + 23, R - 19, y + 28, pal.muted, 1.5f);
+        line(R - 19, y + 28, R - 24, y + 33, pal.muted, 1.5f);
+        pushHit({L, y, R, y + 56}, HIT_EDITOR, page, nullptr);
+        y += 57;
+        line(L, y, R, y, pal.border, 1);
+    };
+    const wchar_t *metrics = i18n_bi::tr("editor.metrics", L"Choose metrics");
+    const wchar_t *slots = i18n_bi::tr("settings.my_presets", L"My presets");
 
-    card(L, y, R, y + 62.0f);
-
-    if (isHovered(HIT_TOGGLE, MASTER_TOGGLE_INDEX))
-        hoverFill(L + 1.0f, y + 1.0f, R - 1.0f, y + 61.0f, CARD_R);
-
-    txt(dw->pTextFormatStrong, L + CARD_PAD, y + 11.0f, L + 320.0f, y + 31.0f, pal.text,
-        i18n_bi::tr("settings.show_overlay", L"Show overlay"));
-    txt(dw->pTextFormatLabel, L + CARD_PAD, y + 33.0f, L + 360.0f, y + 49.0f, pal.faint,
-        i18n_bi::tr("settings.show_overlay.desc", L"The panel drawn on top of games"));
-
-    float toggleX = R - CARD_PAD - TOGGLE_W;
-    toggle(toggleX, y + 19.0f, overlayOn, false);
-    pushHit(D2D1::RectF(L, y, R, y + 62.0f), HIT_TOGGLE, MASTER_TOGGLE_INDEX,
-            &ov->show_on_screen_display);
-
-    y += 62.0f + CARD_GAP;
-
-    txt(dw->pTextFormatLabel, L, y, L + 50.0f, y + 28.0f, pal.faint,
-        i18n_bi::tr("settings.preset", L"Preset"));
-
-    if (settingsDirty)
+    if (editorPage != EDIT_LAYOUT)
     {
-        cachedPreset = detectPreset(ov, ru, bi);
-        settingsDirty = false;
+        button(type, L, y, 98, i18n_bi::tr("editor.back", L"‹   Back"), false, isHovered(HIT_EDITOR, EDIT_LAYOUT));
+        pushHit({L, y, L + 98, y + BTN_H}, HIT_EDITOR, EDIT_LAYOUT, nullptr);
+        const wchar_t *title = editorPage == EDIT_METRICS ? metrics : editorPage == EDIT_SLOTS ? slots
+                              : i18n_bi::tr("preview.title", L"Overlay preview");
+        txt(type->strong, L + 116, y, R, y + BTN_H, pal.text, title);
+        y += 54;
+    }
+    if (editorPage == EDIT_SLOTS)
+    {
+        std::string current = captureLayout(ov, ru, bi);
+        txt(type->small, L, y, R, y + 22, pal.muted,
+            i18n_bi::tr("settings.preset_hint", L"Save your current overlay here or apply a saved layout."));
+        y += 34;
+        for (int i = 0; i < 3; ++i)
+        {
+            card(L, y, R, y + 68);
+            bool filled = !userPreset[i].empty();
+            std::wstring title = std::wstring(i18n_bi::tr("settings.preset", L"Preset")) + L" " + std::to_wstring(i + 1);
+            if (!filled)
+                title += L"   ·   " + std::wstring(i18n_bi::tr("editor.empty", L"Empty"));
+            txt(type->strong, L + 16, y, R - 270, y + 68, pal.text, title);
+            if (filled)
+            {
+                button(type, R - 250, y + 18, 112, i18n_bi::tr("editor.apply", L"Apply"),
+                       current == userPreset[i], isHovered(HIT_USERPRESET_APPLY, i));
+                pushHit({R - 250, y + 18, R - 138, y + 50}, HIT_USERPRESET_APPLY, i, nullptr);
+            }
+            button(type, R - 128, y + 18, 112,
+                   filled ? i18n_bi::tr("editor.replace", L"Replace") : i18n_bi::tr("editor.save", L"Save"),
+                   !filled, isHovered(HIT_USERPRESET_SAVE, i));
+            pushHit({R - 128, y + 18, R - 16, y + 50}, HIT_USERPRESET_SAVE, i, nullptr);
+            y += 80;
+        }
+        finish(y);
+        return;
     }
 
-    int currentPreset = cachedPreset;
-
-    float px = L + 54.0f;
-    for (int i = 0; i < 3; ++i)
+    if (editorPage == EDIT_LAYOUT)
     {
-        float w = PRESET_WIDTHS[i];
-        bool on = (currentPreset == i);
-        bool hot = isHovered(HIT_PRESET, i);
+        std::wstring scope = editingProfile.empty() ? i18n_bi::tr("profile.global", L"Global settings") : widen(editingProfile);
+        std::wstring editing = std::wstring(i18n_bi::tr("profile.current", L"Editing")) + L"    " + scope;
+        if (!targetExe.empty() && targetExe != editingProfile)
+            editing += L"    ·    " + std::wstring(i18n_bi::tr("profile.game", L"Game")) + L"    " + widen(targetExe);
+        txt(type->value, L, y, R - 145, y + BTN_H, pal.muted, editing, align_bi::left, true);
+        button(type, R - 132, y, 132, std::wstring(i18n_bi::tr("profile.choose", L"Profiles")) + L"   ▾",
+               false, isHovered(HIT_ACTION, ACT_PROFILES));
+        pushHit({R - 132, y, R, y + BTN_H}, HIT_ACTION, ACT_PROFILES, nullptr);
+        y += 56;
 
-        if (on)
+        if (settingsDirty)
         {
-            fillRR(px, y, px + w, y + 28.0f, BTN_R, accentColor);
-            txt(dw->pTextFormatLabel, px, y, px + w, y + 28.0f, D2D1::ColorF(0xFFFFFF),
-                PRESET_NAMES[i], DWRITE_TEXT_ALIGNMENT_CENTER);
+            cachedPreset = detectPreset(ov, ru, bi);
+            settingsDirty = false;
         }
-        else
+        float segment = (R - L - 12) / 4;
+        fillRR(L, y, R, y + 46, 8, pal.inset);
+        for (int pos = 0; pos < 4; ++pos)
         {
-            if (hot)
-                hoverFill(px, y, px + w, y + 28.0f, BTN_R);
-
-            strokeRR(px, y, px + w, y + 28.0f, BTN_R, hot ? pal.faint : pal.border, 1.0f);
-            txt(dw->pTextFormatLabel, px, y, px + w, y + 28.0f, pal.text, PRESET_NAMES[i],
-                DWRITE_TEXT_ALIGNMENT_CENTER);
+            int i = (pos + 3) % 4;
+            float x = L + 6 + pos * segment;
+            bool on = cachedPreset == i;
+            if (on || isHovered(HIT_PRESET, i))
+                fillRR(x, y + 5, x + segment, y + 41, 5, on ? pal.text : pal.border);
+            txt(type->value, x + 2, y, x + segment - 2, y + 46, on ? pal.bg : pal.muted,
+                PRESET_NAMES[i], align_bi::center);
+            pushHit({x, y + 3, x + segment, y + 43}, HIT_PRESET, i, nullptr);
         }
-
-        if (on && hot)
-            hoverRing(px, y, px + w, y + 28.0f, BTN_R);
-
-        pushHit(D2D1::RectF(px, y, px + w, y + 28.0f), HIT_PRESET, i, nullptr);
-        px += w + 6.0f;
+        y += 64;
     }
 
-    int groupTotal[GROUP_COUNT];
-    int groupOn[GROUP_COUNT];
-    int totalOn = 0;
-    int totalRows = 0;
-
-    for (int g = 0; g < GROUP_COUNT; ++g)
+    if (editorPage == EDIT_LAYOUT || editorPage == EDIT_PREVIEW)
     {
-        groupTotal[g] = buildGroupRows(g, ov, ru, bi, rowScratch);
-
-        groupOn[g] = 0;
-        for (size_t i = 0; i < rowScratch.size(); ++i)
+        auto panel = measureOverlayPanel(ov);
+        float widthFit = (std::min)(1.0f, (R - L - 44) / panel.width);
+        float height = editorPage == EDIT_PREVIEW ? panel.height * widthFit + 56
+                                                  : std::clamp(viewHeight - 449, 164.0f, 310.0f);
+        card(L, y, R, y + height);
+        float fit = (std::min)(widthFit, (height - 56) / panel.height);
+        if (editorPage == EDIT_LAYOUT && fit < widthFit - 0.001f)
         {
-            if (rowScratch[i].show && *rowScratch[i].show)
-                ++groupOn[g];
+            button(type, R - 126, y + 8, 112, i18n_bi::tr("preview.expand", L"Enlarge"),
+                   false, isHovered(HIT_EDITOR, EDIT_PREVIEW));
+            pushHit({L, y, R, y + height}, HIT_EDITOR, EDIT_PREVIEW, nullptr);
         }
-
-        totalRows += groupTotal[g];
-        totalOn += groupOn[g];
+        eyebrow(type, L + 18, y + 16, fit < 0.999f
+            ? wfmt(i18n_bi::trf("preview.scaled", L"PREVIEW · %.0f%% OF ACTUAL SIZE"), fit * 100.0)
+            : std::wstring(i18n_bi::tr("preview.actual", L"PREVIEW · ACTUAL SIZE")));
+        for (float dotY = y + 44; dotY < y + height - 10; dotY += 14)
+            for (float dotX = L + 18; dotX < R - 12; dotX += 14)
+                fillR(dotX, dotY, dotX + 1, dotY + 1, pal.border);
+        float x = (L + R - panel.width * fit) / 2;
+        float top = y + 36 + (height - 42 - panel.height * fit) / 2;
+        strokeRR(x - 1, top - 1, x + panel.width * fit + 1, top + panel.height * fit + 1, 6, pal.borderStrong, 1);
+        drawOverlayPreview(type, ov, ru, x, top, x + panel.width * fit, top + panel.height * fit);
+        if (editorPage == EDIT_PREVIEW)
+        {
+            finish(y + height);
+            return;
+        }
+        y += height + 12;
+        if (!ov->show_on_screen_display)
+        {
+            txt(type->small, L + 10, y, R, y + 24, pal.faint,
+                i18n_bi::tr("settings.overlay_off", L"Overlay hidden. Press Ctrl+Alt+H to show it in a game."));
+            y += 32;
+        }
+        link(metrics, EDIT_METRICS);
+        link(slots, EDIT_SLOTS);
+        finish(y);
+        return;
     }
 
-    txt(dw->pTextFormatMicro, R - 200.0f, y, R, y + 28.0f, pal.faint,
-        wfmt(i18n_bi::trf("settings.shown", L"%d of %d shown"), totalOn, totalRows),
-        DWRITE_TEXT_ALIGNMENT_TRAILING);
-
-    y += 28.0f + CARD_GAP;
-
-    txt(dw->pTextFormatLabel, L, y, L + 82.0f, y + 28.0f, pal.faint,
-        i18n_bi::tr("settings.my_presets", L"My presets"));
-
-    std::string curLayout = captureLayout(ov, ru, bi);
-
-    float upx = L + 88.0f;
-    for (int i = 0; i < 3; ++i)
+    int groupCount = GROUP_BEHAVIOR;
+    float segment = (R - L) / groupCount;
+    for (int g = 0; g < groupCount; ++g)
     {
-        bool filled = !userPreset[i].empty();
-        bool activeSlot = filled && curLayout == userPreset[i];
-
-        float aw = 44.0f;
-        float sw = 24.0f;
-
-        if (activeSlot)
-        {
-            fillRR(upx, y, upx + aw, y + 28.0f, BTN_R, accentColor);
-            txt(dw->pTextFormatLabel, upx, y, upx + aw, y + 28.0f, D2D1::ColorF(0xFFFFFF),
-                wfmt(L"%d", i + 1), DWRITE_TEXT_ALIGNMENT_CENTER);
-        }
-        else
-        {
-            bool hot = filled && isHovered(HIT_USERPRESET_APPLY, i);
-            if (hot)
-                hoverFill(upx, y, upx + aw, y + 28.0f, BTN_R);
-            strokeRR(upx, y, upx + aw, y + 28.0f, BTN_R, hot ? pal.faint : pal.border, 1.0f);
-            txt(dw->pTextFormatLabel, upx, y, upx + aw, y + 28.0f,
-                filled ? pal.text : pal.disabled, wfmt(L"%d", i + 1),
-                DWRITE_TEXT_ALIGNMENT_CENTER);
-        }
-
-        if (filled)
-            pushHit(D2D1::RectF(upx, y, upx + aw, y + 28.0f), HIT_USERPRESET_APPLY, i, nullptr);
-
-        float sx = upx + aw + 3.0f;
-        bool shot = isHovered(HIT_USERPRESET_SAVE, i);
-        if (shot)
-            hoverFill(sx, y, sx + sw, y + 28.0f, BTN_R);
-        strokeRR(sx, y, sx + sw, y + 28.0f, BTN_R, shot ? pal.faint : pal.border, 1.0f);
-
-        float cxs = sx + sw * 0.5f;
-        float cys = y + 14.0f;
-        line(cxs, cys - 5.0f, cxs, cys + 4.0f, pal.text, 1.6f);
-        line(cxs - 4.0f, cys, cxs, cys + 4.0f, pal.text, 1.6f);
-        line(cxs + 4.0f, cys, cxs, cys + 4.0f, pal.text, 1.6f);
-
-        pushHit(D2D1::RectF(sx, y, sx + sw, y + 28.0f), HIT_USERPRESET_SAVE, i, nullptr);
-
-        upx = sx + sw + 12.0f;
+        float x = L + g * segment;
+        bool on = g == settingsGroup;
+        if (on || isHovered(HIT_RAIL, g))
+            fillRR(x, y, x + segment, y + 36, 5, on ? pal.text : pal.inset);
+        txt(type->small, x + 3, y, x + segment - 3, y + 36, on ? pal.bg : pal.muted,
+            GROUP_NAMES[g], align_bi::center);
+        pushHit({x, y, x + segment, y + 36}, HIT_RAIL, g, nullptr);
     }
-
-    if (R - upx > 210.0f)
-        txt(dw->pTextFormatMicro, upx + 6.0f, y, R, y + 28.0f, pal.faint,
-            i18n_bi::tr("settings.preset_hint",
-                L"number applies \u00B7 arrow saves current setup"));
-
-    y += 28.0f + CARD_GAP;
-
-    float railTop = y;
-    D2D1_COLOR_F active = accentText();
-
-    for (int g = 0; g < GROUP_COUNT; ++g)
-    {
-        float ry = railTop + g * (RAIL_ITEM_H + RAIL_GAP);
-        bool on = (settingsGroup == g);
-
-        if (on)
-        {
-            fillRR(L, ry, L + RAIL_W, ry + RAIL_ITEM_H, BTN_R, tint(active, 0.12f));
-            fillRR(L, ry + 9.0f, L + 3.0f, ry + 27.0f, 1.5f, active);
-        }
-        else if (isHovered(HIT_RAIL, g))
-        {
-            hoverFill(L, ry, L + RAIL_W, ry + RAIL_ITEM_H, BTN_R);
-        }
-
-        txt(dw->pTextFormatSmall, L + 14.0f, ry, L + 110.0f, ry + RAIL_ITEM_H,
-            on ? active : pal.muted, GROUP_NAMES[g]);
-
-        if (g == GROUP_FRAME && !frameOk)
-        {
-            txt(dw->pTextFormatMicro, L + 14.0f, ry, L + RAIL_W - 12.0f, ry + RAIL_ITEM_H,
-                pal.warn, i18n_bi::tr("settings.admin", L"admin"), DWRITE_TEXT_ALIGNMENT_TRAILING);
-        }
-        else
-        {
-            txt(dw->pTextFormatMicro, L + 14.0f, ry, L + RAIL_W - 12.0f, ry + RAIL_ITEM_H,
-                pal.faint, wfmt(L"%d/%d", groupOn[g], groupTotal[g]),
-                DWRITE_TEXT_ALIGNMENT_TRAILING);
-        }
-
-        pushHit(D2D1::RectF(L, ry, L + RAIL_W, ry + RAIL_ITEM_H), HIT_RAIL, g, nullptr);
-    }
-
-    float railBottom = railTop + (float)GROUP_COUNT * (RAIL_ITEM_H + RAIL_GAP);
-
-    D2D1_SIZE_F panel = measureOverlayPanel(ov);
-
-    float sideColumn = panel.width + CARD_PAD * 2.0f;
-    if (sideColumn < 260.0f)
-        sideColumn = 260.0f;
-
-    bool sidePreview = (R - L) >= (RAIL_W + 16.0f + 320.0f + 16.0f + sideColumn);
-
-    float paneRight = sidePreview ? (R - sideColumn - 16.0f) : R;
-    float PX = L + RAIL_W + 16.0f;
-
-    txt(dw->pTextFormatStrong, PX, y, PX + 240.0f, y + 20.0f, pal.text,
-        GROUP_NAMES[settingsGroup]);
-    txt(dw->pTextFormatLabel, PX, y + 23.0f, paneRight, y + 38.0f, pal.muted,
-        GROUP_DESC[settingsGroup]);
-
-    float paneY = y + 49.0f;
-
-    bool groupDimmed = (settingsGroup != GROUP_BEHAVIOR) && !overlayOn;
-
+    y += 48;
+    txt(type->small, L, y, R, y + 24, pal.muted, GROUP_DESC[settingsGroup]);
+    float paneY = y + 38;
+    float PX = L, paneRight = R;
     if (settingsGroup == GROUP_FRAME && !frameOk && !processElevated)
     {
-        float bannerH = 76.0f;
+        float bannerH = 88.0f;
         fillRR(PX, paneY, paneRight, paneY + bannerH, 8.0f, tint(pal.warn, 0.12f));
         strokeRR(PX, paneY, paneRight, paneY + bannerH, 8.0f, pal.warn, 1.0f);
 
-        txt(dw->pTextFormatSmall, PX + 14.0f, paneY + 10.0f, paneRight - 14.0f, paneY + 28.0f,
+        txt(type->small, PX + 14.0f, paneY + 10.0f, paneRight - 14.0f, paneY + 28.0f,
             pal.warn, i18n_bi::tr("settings.frame_admin", L"Frame timing needs administrator rights"));
-        txt(dw->pTextFormatLabel, PX + 14.0f, paneY + 30.0f, paneRight - 14.0f, paneY + 46.0f,
+        txt(type->label, PX + 14.0f, paneY + 30.0f, paneRight - 14.0f, paneY + 46.0f,
             pal.muted, i18n_bi::tr("settings.frame_admin.desc",
                 L"ETW session creation is refused for standard users."));
 
         fillRR(PX + 14.0f, paneY + 50.0f, PX + 146.0f, paneY + 66.0f + 14.0f, BTN_R, pal.warn);
-        txt(dw->pTextFormatLabel, PX + 14.0f, paneY + 50.0f, PX + 146.0f, paneY + 80.0f,
-            D2D1::ColorF(0x1A1A1A), i18n_bi::tr("settings.restart_admin", L"Restart as admin"),
-            DWRITE_TEXT_ALIGNMENT_CENTER);
+        txt(type->label, PX + 14.0f, paneY + 50.0f, PX + 146.0f, paneY + 80.0f,
+            pal.bg, i18n_bi::tr("settings.restart_admin", L"Restart as admin"),
+            align_bi::center);
 
         if (isHovered(HIT_ACTION, ACT_RESTART_ADMIN))
             hoverRing(PX + 14.0f, paneY + 50.0f, PX + 146.0f, paneY + 80.0f, BTN_R);
 
-        pushHit(D2D1::RectF(PX + 14.0f, paneY + 50.0f, PX + 146.0f, paneY + 80.0f),
+        pushHit(rect_bi(PX + 14.0f, paneY + 50.0f, PX + 146.0f, paneY + 80.0f),
                 HIT_ACTION, ACT_RESTART_ADMIN, nullptr);
 
         paneY += bannerH + CARD_GAP;
@@ -2221,29 +1749,21 @@ void draw_batteryinfo_bi::drawSettingsTab(ID2D1HwndRenderTarget *pRT, init_dwrit
         float bannerH = 52.0f;
         fillRR(PX, paneY, paneRight, paneY + bannerH, 8.0f, pal.inset);
 
-        txt(dw->pTextFormatSmall, PX + 14.0f, paneY + 9.0f, paneRight - 14.0f, paneY + 27.0f,
+        txt(type->small, PX + 14.0f, paneY + 9.0f, paneRight - 14.0f, paneY + 27.0f,
             pal.text, i18n_bi::tr("settings.frame_wait",
                 L"Frame timing is on \u2014 waiting for a full-screen app"));
-        txt(dw->pTextFormatLabel, PX + 14.0f, paneY + 28.0f, paneRight - 14.0f, paneY + 44.0f,
+        txt(type->label, PX + 14.0f, paneY + 28.0f, paneRight - 14.0f, paneY + 44.0f,
             pal.muted, i18n_bi::tr("settings.frame_wait.desc",
                 L"Open a game or 3D app and its frame data appears here."));
 
         paneY += bannerH + CARD_GAP;
-    }
-    else if (groupDimmed)
-    {
-        fillRR(PX, paneY, paneRight, paneY + 40.0f, 8.0f, pal.inset);
-        txt(dw->pTextFormatLabel, PX + 14.0f, paneY, paneRight - 14.0f, paneY + 40.0f, pal.muted,
-            i18n_bi::tr("settings.overlay_off",
-                L"The overlay is off. These rows still save \u2014 nothing is drawn."));
-        paneY += 40.0f + CARD_GAP;
     }
 
     if (settingsGroup == GROUP_MEMORY && ru)
     {
         float uH = 46.0f;
         card(PX, paneY, paneRight, paneY + uH);
-        txt(dw->pTextFormatValue, PX + 14.0f, paneY, PX + 220.0f, paneY + uH, pal.text,
+        txt(type->value, PX + 14.0f, paneY, PX + 220.0f, paneY + uH, pal.text,
             i18n_bi::tr("settings.mem_units", L"Memory units"));
 
         const wchar_t *unitLabels[3] = {i18n_bi::tr("units.auto", L"Auto"), L"MB", L"GB"};
@@ -2261,228 +1781,135 @@ void draw_batteryinfo_bi::drawSettingsTab(ID2D1HwndRenderTarget *pRT, init_dwrit
             if (on)
             {
                 fillRR(bx, segY, bx + segW, segY + segH, BTN_R, accentColor);
-                txt(dw->pTextFormatMicro, bx, segY, bx + segW, segY + segH,
-                    D2D1::ColorF(0xFFFFFF), unitLabels[u], DWRITE_TEXT_ALIGNMENT_CENTER);
+                txt(type->micro, bx, segY, bx + segW, segY + segH,
+                    pal.bg, unitLabels[u], align_bi::center);
             }
             else
             {
                 if (hot)
                     hoverFill(bx, segY, bx + segW, segY + segH, BTN_R);
                 strokeRR(bx, segY, bx + segW, segY + segH, BTN_R, hot ? pal.faint : pal.border, 1.0f);
-                txt(dw->pTextFormatMicro, bx, segY, bx + segW, segY + segH, pal.text,
-                    unitLabels[u], DWRITE_TEXT_ALIGNMENT_CENTER);
+                txt(type->micro, bx, segY, bx + segW, segY + segH, pal.text,
+                    unitLabels[u], align_bi::center);
             }
 
-            pushHit(D2D1::RectF(bx, segY, bx + segW, segY + segH), HIT_MEMUNIT, u, nullptr);
+            pushHit(rect_bi(bx, segY, bx + segW, segY + segH), HIT_MEMUNIT, u, nullptr);
         }
 
         paneY += uH + CARD_GAP;
     }
 
-    std::vector<row_bi> &rows = rowScratch;
-    int rowCount = buildGroupRows(settingsGroup, ov, ru, bi, rows);
-
-    bool useToggles = (settingsGroup == GROUP_BEHAVIOR);
-    float rowHeight = useToggles ? ROW_H : METRIC_ROW_H;
-    float cardH = rowCount * rowHeight + 16.0f;
-
+    int rowCount = buildGroupRows(settingsGroup, ov, ru, bi, rowScratch);
+    auto extraHeight = [&](const row_bi &row) -> float {
+        if (row.metricId < 0 || row.metricId != expandedMetric)
+            return 0;
+        return row.metricId == HUD_M_NETDOWN ? 90 : 50;
+    };
+    float cardH = 0;
+    for (const auto &row : rowScratch)
+        cardH += METRIC_ROW_H + extraHeight(row);
     card(PX, paneY, paneRight, paneY + cardH);
-
     for (int i = 0; i < rowCount; ++i)
     {
-        const row_bi &row = rows[i];
-        float ry = paneY + 8.0f + i * rowHeight;
-        bool dimmed = groupDimmed || !row.available;
-
-        bool rowHot = row.available && (isHovered(HIT_TOGGLE, i) || isHovered(HIT_ROW_CHIP, i) ||
-                                        isHovered(HIT_GRAPH_CHIP, i));
-
-        if (rowHot)
-            hoverFill(PX + 1.0f, ry + 1.0f, paneRight - 1.0f, ry + rowHeight - 1.0f, 4.0f);
-
-        if (i > 0)
-            line(PX + 14.0f, ry, paneRight - 14.0f, ry, pal.border, 1.0f);
-
-        float labelX = PX + 14.0f;
-
-        if (row.color != MC_NONE)
+        const auto &row = rowScratch[i];
+        float h = METRIC_ROW_H;
+        float tx = R - TOGGLE_W - 18;
+        float x = L + 20;
+        if (i)
+            line(x, paneY, R - 18, paneY, pal.border, 1);
+        bool expand = row.metricId >= 0;
+        bool open = extraHeight(row) > 0;
+        if (expand)
         {
-            float dotY = row.desc ? (ry + 19.0f) : (ry + rowHeight * 0.5f);
-            fillEl(PX + 18.0f, dotY, 4.0f,
-                   dimmed ? pal.disabled : metricColor(row.color));
-            labelX = PX + 28.0f;
-        }
-
-        // Compute control geometry first, then clamp the description to its left
-        // edge \u2014 otherwise long descriptions run under the arrows/chips.
-        float chipY = ry + (rowHeight - CHIP_H) * 0.5f;
-        float rowChipX = paneRight - 14.0f - CHIP_ROW_W;
-        float graphChipX = rowChipX - 6.0f - CHIP_GRAPH_W;
-        float arrowSize = 22.0f;
-        float arrowGap = 2.0f;
-        float arrowY = ry + (rowHeight - arrowSize) * 0.5f;  // center with the chips
-        float dnX = graphChipX - arrowGap - arrowSize;
-        float upX = dnX - arrowGap - arrowSize;
-
-        float controlLeft;
-        if (useToggles)
-            controlLeft = paneRight - 14.0f - TOGGLE_W;
-        else if (row.metricId >= 0)
-            controlLeft = upX;
-        else if (row.graph)
-            controlLeft = graphChipX;
-        else
-            controlLeft = rowChipX;
-
-        float descRight = controlLeft - 12.0f;
-
-        if (row.desc)
-        {
-            txt(dw->pTextFormatValue, labelX, ry + 8.0f, descRight, ry + 30.0f,
-                dimmed ? pal.disabled : pal.text, row.label, DWRITE_TEXT_ALIGNMENT_LEADING, true);
-            txt(dw->pTextFormatMicro, labelX, ry + 30.0f, descRight, ry + 46.0f,
-                dimmed ? pal.disabled : pal.faint, row.desc, DWRITE_TEXT_ALIGNMENT_LEADING, true);
-        }
-        else
-        {
-            txt(dw->pTextFormatValue, labelX, ry, descRight, ry + rowHeight,
-                dimmed ? pal.disabled : pal.text, row.label);
-        }
-
-        if (useToggles)
-        {
-            float tx = paneRight - 14.0f - TOGGLE_W;
-            toggle(tx, ry + (rowHeight - TOGGLE_H) * 0.5f, *row.show, dimmed);
-            if (row.available)
-                pushHit(D2D1::RectF(PX, ry, paneRight, ry + rowHeight), HIT_TOGGLE, i, row.show);
-        }
-        else
-        {
-            if (row.metricId >= 0)
+            float cy = paneY + h / 2;
+            if (open)
             {
-                txt(dw->pTextFormatMicro, upX, arrowY, upX + arrowSize, arrowY + arrowSize,
-                    isHovered(HIT_MOVEUP, i) ? active : pal.faint, L"\u25B2",
-                    DWRITE_TEXT_ALIGNMENT_CENTER);
-                if (row.available)
-                    pushHit(D2D1::RectF(upX, arrowY, upX + arrowSize, arrowY + arrowSize),
-                            HIT_MOVEUP, i, nullptr);
-
-                txt(dw->pTextFormatMicro, dnX, arrowY, dnX + arrowSize, arrowY + arrowSize,
-                    isHovered(HIT_MOVEDOWN, i) ? active : pal.faint, L"\u25BC",
-                    DWRITE_TEXT_ALIGNMENT_CENTER);
-                if (row.available)
-                    pushHit(D2D1::RectF(dnX, arrowY, dnX + arrowSize, arrowY + arrowSize),
-                            HIT_MOVEDOWN, i, nullptr);
+                line(x, cy - 2, x + 4, cy + 2, pal.muted, 1.5f);
+                line(x + 4, cy + 2, x + 8, cy - 2, pal.muted, 1.5f);
             }
-
-            chip(dw, rowChipX, chipY, CHIP_ROW_W, i18n_bi::tr("settings.row", L"Row"),
-                 *row.show, dimmed);
-            if (row.available)
+            else
             {
-                if (isHovered(HIT_ROW_CHIP, i))
-                    hoverRing(rowChipX, chipY, rowChipX + CHIP_ROW_W, chipY + CHIP_H, CHIP_R);
-                pushHit(D2D1::RectF(rowChipX, chipY, rowChipX + CHIP_ROW_W, chipY + CHIP_H),
-                        HIT_ROW_CHIP, i, row.show);
+                line(x + 2, cy - 4, x + 6, cy, pal.muted, 1.5f);
+                line(x + 6, cy, x + 2, cy + 4, pal.muted, 1.5f);
             }
-
+            pushHit({L, paneY, tx - 15, paneY + h}, HIT_FORMAT, row.metricId, nullptr);
+        }
+        txt(type->value, x + 24, paneY + 10, tx - 16, paneY + 31,
+            row.available ? pal.text : pal.faint, row.label, align_bi::left, true);
+        txt(type->label, x + 24, paneY + 32, tx - 16, paneY + 50, pal.faint, row.desc, align_bi::left, true);
+        toggle(tx, paneY + (h - TOGGLE_H) / 2, *row.show, false);
+        pushHit({expand ? tx - 15 : L, paneY, R, paneY + h}, HIT_ROW_CHIP, i, row.show);
+        paneY += h;
+        if (!open)
+            continue;
+        int count = row.metricId == HUD_M_NETDOWN ? 2 : 1;
+        for (int j = 0; j < count; ++j)
+        {
+            int id = row.metricId + j;
+            auto &metric = ov->hud.metrics[id];
+            float band = paneY + 40 * j;
+            float pos = x + 24;
+            if (count == 2)
+            {
+                txt(type->label, pos, band, pos + 40, band + CHIP_H, pal.faint, widen(metric.label));
+                pos += 44;
+            }
+            auto option = [&](int kind, const wchar_t *title, bool *state, float width) {
+                chip(type, pos, band, width, title, *state, false);
+                pushHit({pos, band, pos + width, band + CHIP_H}, kind, id, state);
+                pos += width + 8;
+            };
+            option(HIT_LABEL, i18n_bi::tr("settings.label", L"Label"), &metric.showLabel, 92);
+            if (id != HUD_M_DISK)
+                option(HIT_RANGE, i18n_bi::tr("settings.range", L"Min / max"), &metric.showRange, 92);
             if (row.graph)
+                option(HIT_GRAPH_CHIP, i18n_bi::tr("settings.graph", L"Graph"), row.graph, 92);
+            if (row.graph && *row.show)
             {
-                chip(dw, graphChipX, chipY, CHIP_GRAPH_W, i18n_bi::tr("settings.graph", L"Graph"),
-                     *row.graph, dimmed);
-                if (row.available)
+                bool before = true, up = false, down = false;
+                for (int k = 0; k < HUD_M_COUNT; ++k)
                 {
-                    if (isHovered(HIT_GRAPH_CHIP, i))
-                        hoverRing(graphChipX, chipY, graphChipX + CHIP_GRAPH_W, chipY + CHIP_H, CHIP_R);
-                    pushHit(D2D1::RectF(graphChipX, chipY, graphChipX + CHIP_GRAPH_W, chipY + CHIP_H),
-                            HIT_GRAPH_CHIP, i, row.graph);
+                    int other = ov->hud.metricOrder.empty() ? k : ov->hud.metricOrder[k];
+                    auto &m = ov->hud.metrics[other];
+                    if (other == id)
+                        before = false;
+                    else if (m.show && m.graph == metric.graph)
+                        (before ? up : down) = true;
+                }
+                if (up || down)
+                {
+                    for (int direction : {0, 1})
+                    {
+                        float ax = R - 92 + 38 * direction;
+                        bool enabled = direction ? down : up;
+                        chip(type, ax, band, 32, direction ? L"↓" : L"↑", false, !enabled);
+                        if (enabled)
+                            pushHit({ax, band, ax + 32, band + CHIP_H},
+                                    direction ? HIT_MOVEDOWN : HIT_MOVEUP, i, nullptr);
+                    }
                 }
             }
         }
+        paneY += extraHeight(row);
     }
-
-    float paneBottom = paneY + cardH;
-
-    // Graph-height slider and metric-order reset both live on the Appearance tab.
-
-    if (settingsGroup == GROUP_BEHAVIOR)
-    {
-        paneBottom += CARD_GAP;
-        float btnH = 32.0f;
-        float btnY = paneBottom;
-        float btnW = 200.0f;
-        bool hot = isHovered(HIT_ACTION, ACT_SAVE_PROFILE);
-
-        if (hot)
-            hoverFill(PX, btnY, PX + btnW, btnY + btnH, BTN_R);
-        strokeRR(PX, btnY, PX + btnW, btnY + btnH, BTN_R, hot ? pal.faint : pal.border, 1.0f);
-        txt(dw->pTextFormatLabel, PX, btnY, PX + btnW, btnY + btnH, pal.text,
-            i18n_bi::tr("settings.save_profile", L"Save profile for foreground app"),
-            DWRITE_TEXT_ALIGNMENT_CENTER);
-
-        if (hot)
-            hoverRing(PX, btnY, PX + btnW, btnY + btnH, BTN_R);
-        pushHit(D2D1::RectF(PX, btnY, PX + btnW, btnY + btnH), HIT_ACTION, ACT_SAVE_PROFILE, nullptr);
-
-        paneBottom += btnH;
-    }
-
     if (settingsGroup == GROUP_CPU && !ru->cpuInfo.packagePowerAvailable)
     {
-        txt(dw->pTextFormatMicro, PX, paneBottom + 8.0f, paneRight, paneBottom + 23.0f, pal.faint,
-            i18n_bi::tr("settings.no_package_power",
-                L"Package power counter is not present on this machine."));
-        paneBottom += 23.0f;
+        txt(type->small, L, paneY + 6, R, paneY + 32, pal.faint,
+            i18n_bi::tr("settings.no_package_power", L"Package power counter is not present on this machine."));
+        paneY += 32;
     }
-
-    float bottom = (paneBottom > railBottom) ? paneBottom : railBottom;
-
-    float previewLeft = sidePreview ? (R - sideColumn) : L;
-    float previewRight = R;
-    float previewTop = sidePreview ? railTop : (bottom + CARD_GAP + 8.0f);
-
-    float boxW = previewRight - previewLeft - CARD_PAD * 2.0f;
-
-    float availableH = sidePreview
-                           ? (viewHeight - previewTop - PAD - 52.0f)
-                           : (viewHeight - TABBAR_H - 120.0f);
-    if (availableH < 140.0f)
-        availableH = 140.0f;
-
-    float fit = 1.0f;
-    if (panel.width > boxW && panel.width > 1.0f)
-        fit = boxW / panel.width;
-    if (panel.height > availableH && panel.height > 1.0f)
+    if (!ov->hud.metricOrder.empty())
     {
-        float vertical = availableH / panel.height;
-        if (vertical < fit)
-            fit = vertical;
+        paneY += 12;
+        button(type, L, paneY, 190, i18n_bi::tr("editor.reset_order", L"Reset metric order"),
+               false, isHovered(HIT_RESETORDER, 0));
+        pushHit({L, paneY, L + 190, paneY + BTN_H}, HIT_RESETORDER, 0, nullptr);
+        paneY += BTN_H;
     }
-    if (fit < 0.25f)
-        fit = 0.25f;
-
-    float previewH = panel.height * fit + 52.0f;
-    if (previewH < 120.0f)
-        previewH = 120.0f;
-
-    card(previewLeft, previewTop, previewRight, previewTop + previewH);
-
-    eyebrow(dw, previewLeft + CARD_PAD, previewTop + 16.0f,
-            fit < 0.999f
-                ? wfmt(i18n_bi::trf("preview.scaled", L"PREVIEW \u00B7 %.0f%% OF ACTUAL SIZE"), fit * 100.0)
-                : std::wstring(i18n_bi::tr("preview.actual", L"PREVIEW \u00B7 ACTUAL SIZE")));
-
-    drawOverlayPreview(dw, ov, ru, previewLeft + CARD_PAD, previewTop + 36.0f,
-                       previewRight - CARD_PAD, previewTop + previewH - 16.0f);
-
-    float previewBottom = previewTop + previewH;
-    y = (previewBottom > bottom ? previewBottom : bottom) + PAD;
-
-    contentHeight = y + scrollOffsetY;
-    clampScroll();
-    drawScrollbar();
+    finish(paneY);
 }
 
-float draw_batteryinfo_bi::drawRunCard(init_dwrite_bi *dw, float L, float R, float y,
+float draw_batteryinfo_bi::drawRunCard(typography_bi *type, float L, float R, float y,
                                        const capture_bi::summary_bi &s, const wchar_t *title)
 {
     float IX = L + CARD_PAD;
@@ -2490,13 +1917,13 @@ float draw_batteryinfo_bi::drawRunCard(init_dwrite_bi *dw, float L, float R, flo
     float IW = IR - IX;
 
     card(L, y, R, y + 232.0f);
-    eyebrow(dw, IX, y + 16.0f, title);
+    eyebrow(type, IX, y + 16.0f, title);
 
-    txt(dw->pTextFormatSmall, IR - 320.0f, y + 14.0f, IR, y + 30.0f, pal.muted,
+    txt(type->small, IR - 320.0f, y + 14.0f, IR, y + 30.0f, pal.muted,
         widen(s.process) + L" " +
             wfmt(i18n_bi::trf("capture.frames_meta", L"\u00B7 %.0f s \u00B7 %u frames"),
                  s.seconds, (unsigned)s.frames),
-        DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+        align_bi::right, true);
 
     float colW = (IW - 32.0f) / 3.0f;
     float c1 = IX;
@@ -2506,29 +1933,29 @@ float draw_batteryinfo_bi::drawRunCard(init_dwrite_bi *dw, float L, float R, flo
 
     bool haveFrames = s.frames > 0;
 
-    statCell(dw, c1, rowY, colW, i18n_bi::tr("capture.avg", L"AVERAGE"),
+    statCell(type, c1, rowY, colW, i18n_bi::tr("capture.avg", L"AVERAGE"),
              haveFrames ? wfmt(L"%.1f fps", s.avgFps) : L"\u2014", !haveFrames);
-    statCell(dw, c2, rowY, colW, i18n_bi::tr("capture.low1", L"1% LOW"),
+    statCell(type, c2, rowY, colW, i18n_bi::tr("capture.low1", L"1% LOW"),
              s.low1Valid ? wfmt(L"%.1f fps", s.low1Fps) : L"\u2014", !s.low1Valid);
-    statCell(dw, c3, rowY, colW, i18n_bi::tr("capture.low01", L"0.1% LOW"),
+    statCell(type, c3, rowY, colW, i18n_bi::tr("capture.low01", L"0.1% LOW"),
              s.low01Valid ? wfmt(L"%.1f fps", s.low01Fps) : L"\u2014", !s.low01Valid);
 
     rowY += 52.0f;
 
-    statCell(dw, c1, rowY, colW, i18n_bi::tr("capture.median", L"MEDIAN FRAME"),
+    statCell(type, c1, rowY, colW, i18n_bi::tr("capture.median", L"MEDIAN FRAME"),
              haveFrames ? wfmt(L"%.2f ms", s.medianMs) : L"\u2014", !haveFrames);
-    statCell(dw, c2, rowY, colW, i18n_bi::tr("capture.worst", L"WORST FRAME"),
+    statCell(type, c2, rowY, colW, i18n_bi::tr("capture.worst", L"WORST FRAME"),
              haveFrames ? wfmt(L"%.1f ms", s.maxMs) : L"\u2014", !haveFrames);
-    statCell(dw, c3, rowY, colW, i18n_bi::tr("capture.stutters", L"STUTTERS"),
+    statCell(type, c3, rowY, colW, i18n_bi::tr("capture.stutters", L"STUTTERS"),
              haveFrames ? wfmt(L"%u", s.stutters) : L"\u2014", !haveFrames);
 
     rowY += 52.0f;
 
-    statCell(dw, c1, rowY, colW, i18n_bi::tr("capture.cpu_package", L"CPU PACKAGE"),
+    statCell(type, c1, rowY, colW, i18n_bi::tr("capture.cpu_package", L"CPU PACKAGE"),
              s.packageValid ? wfmt(L"%.1f W", s.avgPackageW) : L"\u2014", !s.packageValid);
-    statCell(dw, c2, rowY, colW, i18n_bi::tr("capture.energy", L"ENERGY USED"),
+    statCell(type, c2, rowY, colW, i18n_bi::tr("capture.energy", L"CPU ENERGY"),
              s.energyValid ? wfmt(L"%.2f Wh", s.energyWh) : L"\u2014", !s.energyValid);
-    statCell(dw, c3, rowY, colW, i18n_bi::tr("capture.battery_life", L"BATTERY LIFE"),
+    statCell(type, c3, rowY, colW, i18n_bi::tr("capture.battery_life", L"BATTERY LIFE"),
              s.projectionValid ? wfmt(L"%.1f h", s.projectedHours) : L"\u2014",
              !s.projectionValid);
 
@@ -2538,13 +1965,13 @@ float draw_batteryinfo_bi::drawRunCard(init_dwrite_bi *dw, float L, float R, flo
 
     if (effOk)
     {
-        txt(dw->pTextFormatMicro, IX, rowY, IR, rowY + 15.0f, pal.faint,
+        txt(type->micro, IX, rowY, IR, rowY + 15.0f, pal.faint,
             wfmt(i18n_bi::trf("capture.per_wh", L"%.0f frames per watt-hour"),
                  (double)s.frames / s.energyWh));
     }
     else
     {
-        txt(dw->pTextFormatMicro, IX, rowY, IR, rowY + 15.0f, pal.faint,
+        txt(type->micro, IX, rowY, IR, rowY + 15.0f, pal.faint,
             i18n_bi::tr("capture.no_power",
                 L"Package power was not readable, so energy could not be measured."));
     }
@@ -2552,10 +1979,10 @@ float draw_batteryinfo_bi::drawRunCard(init_dwrite_bi *dw, float L, float R, flo
     return 232.0f;
 }
 
-void draw_batteryinfo_bi::drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite_bi *dw,
+void draw_batteryinfo_bi::drawCaptureTab(canvas_bi *target, typography_bi *type,
                                          const capture_view_bi &cap)
 {
-    beginFrame(pRT);
+    beginFrame(target);
 
     float L = contentLeft();
     float R = contentRight();
@@ -2563,10 +1990,10 @@ void draw_batteryinfo_bi::drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite
     float IR = R - CARD_PAD;
     float shift = -scrollOffsetY;
 
-    float y = TABBAR_H + PAD + shift;
+    float y = headerHeight + PAD + shift;
 
-    card(L, y, R, y + 128.0f);
-    eyebrow(dw, IX, y + 16.0f, i18n_bi::tr("capture.session", L"SESSION"));
+    card(L, y, R, y + 172.0f);
+    eyebrow(type, IX, y + 16.0f, i18n_bi::tr("capture.session", L"SESSION"));
 
     if (cap.recording)
     {
@@ -2574,74 +2001,177 @@ void draw_batteryinfo_bi::drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite
         int secs = (int)cap.seconds % 60;
 
         fillEl(IX + 5.0f, y + 47.0f, 5.0f, pal.bad);
-        txt(dw->pTextFormatDisplay, IX + 18.0f, y + 26.0f, IX + 200.0f, y + 68.0f, pal.text,
+        txt(type->display, IX + 18.0f, y + 26.0f, IX + 200.0f, y + 68.0f, pal.text,
             wfmt(L"%d:%02d", mins, secs));
 
-        txt(dw->pTextFormatSmall, IR - 260.0f, y + 32.0f, IR, y + 50.0f, pal.muted,
+        txt(type->small, IR - 260.0f, y + 32.0f, IR, y + 50.0f, pal.muted,
             wfmt(i18n_bi::trf("capture.frames", L"%u frames"), (unsigned)cap.frames),
-            DWRITE_TEXT_ALIGNMENT_TRAILING);
-        txt(dw->pTextFormatSmall, IR - 260.0f, y + 50.0f, IR, y + 68.0f, pal.muted,
+            align_bi::right);
+        txt(type->small, IR - 260.0f, y + 50.0f, IR, y + 68.0f, pal.muted,
             cap.liveLow1Valid
                 ? wfmt(i18n_bi::trf("capture.fps_low", L"%.0f fps avg \u00B7 %.0f low"),
                        cap.liveFps, cap.liveLow1)
                 : wfmt(i18n_bi::trf("capture.fps_avg", L"%.0f fps avg"), cap.liveFps),
-            DWRITE_TEXT_ALIGNMENT_TRAILING);
+            align_bi::right);
 
-        button(dw, IX, y + 80.0f, 160.0f, i18n_bi::tr("capture.stop_save", L"Stop and save"),
+        button(type, IX, y + 80.0f, 160.0f, i18n_bi::tr("capture.stop_save", L"Stop and save"),
                true, isHovered(HIT_ACTION, ACT_TOGGLE_CAPTURE));
     }
     else if (cap.finalizing)
     {
-        txt(dw->pTextFormatStrong, IX, y + 32.0f, IR, y + 52.0f, pal.text,
+        txt(type->strong, IX, y + 32.0f, IR, y + 52.0f, pal.text,
             i18n_bi::tr("capture.saving", L"Saving capture..."));
-        txt(dw->pTextFormatSmall, IX, y + 54.0f, IR, y + 72.0f, pal.muted,
+        txt(type->small, IX, y + 54.0f, IR, y + 72.0f, pal.muted,
             i18n_bi::tr("capture.saving.desc",
                 L"The frame CSV and summary are being written in the background."));
 
-        button(dw, IX, y + 80.0f, 160.0f, i18n_bi::tr("capture.wait", L"Please wait"),
+        button(type, IX, y + 80.0f, 160.0f, i18n_bi::tr("capture.wait", L"Please wait"),
                false, false);
     }
     else if (cap.finalizeFailed)
     {
-        txt(dw->pTextFormatStrong, IX, y + 32.0f, IR, y + 52.0f, pal.bad,
+        txt(type->strong, IX, y + 32.0f, IR, y + 52.0f, pal.bad,
             i18n_bi::tr("capture.failed", L"The last run could not be saved"));
-        txt(dw->pTextFormatSmall, IX, y + 54.0f, IR, y + 72.0f, pal.muted,
+        txt(type->small, IX, y + 54.0f, IR, y + 72.0f, pal.muted,
             i18n_bi::tr("capture.failed.desc",
                 L"Nothing reached the captures folder. kestrel.log records why."));
 
-        button(dw, IX, y + 80.0f, 160.0f, i18n_bi::tr("capture.start", L"Start recording"), true,
+        button(type, IX, y + 80.0f, 160.0f, i18n_bi::tr("capture.start", L"Start recording"), true,
                isHovered(HIT_ACTION, ACT_TOGGLE_CAPTURE));
     }
     else
     {
-        txt(dw->pTextFormatStrong, IX, y + 32.0f, IR, y + 52.0f, pal.text,
+        txt(type->strong, IX, y + 32.0f, IR, y + 52.0f, pal.text,
             i18n_bi::tr("capture.record_title", L"Record a run and measure it"));
-        txt(dw->pTextFormatSmall, IX, y + 54.0f, IR, y + 72.0f, pal.muted,
+        txt(type->small, IX, y + 54.0f, IR, y + 72.0f, pal.muted,
             i18n_bi::tr("capture.record_desc",
                 L"Frame times, package power and what the run cost the battery."));
 
-        button(dw, IX, y + 80.0f, 160.0f, i18n_bi::tr("capture.start", L"Start recording"), true,
+        button(type, IX, y + 80.0f, 160.0f, i18n_bi::tr("capture.start", L"Start recording"), true,
                isHovered(HIT_ACTION, ACT_TOGGLE_CAPTURE));
     }
 
     if (!cap.finalizing)
     {
-        pushHit(D2D1::RectF(IX, y + 80.0f, IX + 160.0f, y + 80.0f + BTN_H),
+        pushHit(rect_bi(IX, y + 80.0f, IX + 160.0f, y + 80.0f + BTN_H),
                 HIT_ACTION, ACT_TOGGLE_CAPTURE, nullptr);
     }
 
-    txt(dw->pTextFormatMicro, IX + 172.0f, y + 80.0f, IR, y + 112.0f, pal.faint,
+    txt(type->micro, IX + 172.0f, y + 80.0f, IR, y + 112.0f, pal.faint,
         i18n_bi::tr("capture.hotkey", L"or press Ctrl+Alt+B anywhere"));
 
-    y += 128.0f + CARD_GAP;
+    txt(type->small, IX, y + 126, IR - 274, y + 126 + CHIP_H, pal.text,
+        i18n_bi::tr("capture.duration", L"Duration"));
+    float dx = IR - 270;
+    for (int seconds : {0, 30, 60, 120})
+    {
+        float width = seconds ? 56 : 84;
+        bool locked = cap.recording || cap.finalizing;
+        chip(type, dx, y + 126, width,
+             seconds ? wfmt(i18n_bi::trf("capture.seconds", L"%d s"), seconds)
+                     : i18n_bi::tr("capture.manual", L"Manual"),
+             duration == seconds, locked && duration != seconds);
+        if (!locked)
+            pushHit(rect_bi(dx, y + 126, dx + width, y + 126 + CHIP_H), HIT_DURATION, seconds, nullptr);
+        dx += width + 6;
+    }
+    y += 172.0f + CARD_GAP;
 
     if (cap.hasLast)
-        y += drawRunCard(dw, L, R, y, cap.last, i18n_bi::tr("capture.last_run", L"LAST RUN")) + CARD_GAP;
+        y += drawRunCard(type, L, R, y, cap.last, i18n_bi::tr("capture.last_run", L"LAST RUN")) + CARD_GAP;
+
+    renderedFiles.clear();
+    auto findRun = [&](std::string &file) -> const capture_bi::summary_bi * {
+        if (!file.empty())
+            for (const auto &run : cap.history)
+                if (run.file == file)
+                    return &run;
+        file.clear();
+        return nullptr;
+    };
+    if (cap.history.size() < 2)
+        comparing = false;
+    auto a = findRun(runA);
+    auto b = findRun(runB);
+    bool expandInline = findRun(selectedRun) != nullptr;
+    compareOffset = y - shift - headerHeight - PAD;
+    if (cap.history.size() >= 2 || !gameFilter.empty())
+    {
+        float compareH = !comparing ? 56 : a && b ? COMPARISON_H : 88;
+        card(L, y, R, y + compareH);
+        if (cap.history.size() >= 2)
+        {
+            const wchar_t *action = comparing ? i18n_bi::tr("compare.done", L"Done")
+                                              : i18n_bi::tr("compare.title", L"Compare runs");
+            button(type, IX, y + 12, 160, action, comparing, isHovered(HIT_COMPARE_MODE, 0));
+            pushHit({IX, y + 12, IX + 160, y + 12 + BTN_H}, HIT_COMPARE_MODE, 0, nullptr);
+        }
+        std::wstring filter = gameFilter.empty() ? i18n_bi::tr("capture.filter", L"All games") : widen(gameFilter);
+        if (filter.size() > 19)
+        {
+            filter.resize(IS_HIGH_SURROGATE(filter[17]) ? 17 : 18);
+            filter += L"\u2026";
+        }
+        button(type, IR - 190, y + 12, 190, filter + L"  \u25BE", false, isHovered(HIT_ACTION, ACT_FILTER));
+        pushHit(rect_bi(IR - 190, y + 12, IR, y + 12 + BTN_H), HIT_ACTION, ACT_FILTER, nullptr);
+        if (comparing && (!a || !b))
+        {
+            txt(type->small, IX, y + 48, IR, y + 72, pal.muted,
+                i18n_bi::tr("compare.hint", L"Choose A and B below to compare"));
+        }
+        else if (comparing)
+        {
+            using namespace capture_compare_bi;
+            txt(type->small, IX, y + 50, IR, y + 70, pal.text,
+                L"A    " + widen(a->label) + L"    " + widen(a->process), align_bi::left, true);
+            txt(type->small, IX, y + 70, IR, y + 90, pal.text,
+                L"B    " + widen(b->label) + L"    " + widen(b->process), align_bi::left, true);
+            const auto va = metrics(*a);
+            const auto vb = metrics(*b);
+            const wchar_t *names[] = {
+                i18n_bi::tr("compare.duration", L"Duration, s"),
+                i18n_bi::tr("compare.fps", L"Average FPS"),
+                i18n_bi::tr("capture.low1", L"1% LOW"),
+                i18n_bi::tr("capture.low01", L"0.1% LOW"),
+                i18n_bi::tr("compare.stutters", L"Stutters / min"),
+                i18n_bi::tr("compare.power", L"CPU power, W"),
+                i18n_bi::tr("compare.energy", L"CPU energy, Wh"),
+                i18n_bi::tr("compare.efficiency", L"Frames / CPU Wh"),
+                i18n_bi::tr("compare.battery", L"Battery draw, W")
+            };
+            static_assert(std::size(names) == COUNT);
+            const float col = (IR - IX - 162) / 3;
+            if (std::abs(a->seconds - b->seconds) > 0.5)
+                txt(type->micro, IX, y + 94, IX + 162, y + 118, pal.bad,
+                    i18n_bi::tr("compare.unequal", L"Different durations"));
+            for (int c = 0; c < 3; ++c)
+            {
+                float x = IR - (2 - c) * col;
+                txt(type->strong, x - col, y + 94, x, y + 118, accentText(),
+                    c == 0 ? L"A" : c == 1 ? L"B" : L"B \u2212 A", align_bi::right);
+            }
+            for (int i = 0; i < COUNT; ++i)
+            {
+                float top = y + 120 + i * 27;
+                line(IX, top, IR, top, pal.border, 1);
+                txt(type->small, IX, top, IX + 162, top + 27, pal.muted, names[i]);
+                value cells[] = {va[i], vb[i], difference(va[i], vb[i])};
+                int precision = i == CPU_WH ? 3 : i == EFFICIENCY ? 0 : 1;
+                for (int c = 0; c < 3; ++c)
+                {
+                    float x = IR - (2 - c) * col;
+                    std::wstring number = cells[c] ? wfmt(c == 2 ? L"%+.*f" : L"%.*f", precision, *cells[c])
+                                                   : L"\u2014";
+                    txt(type->small, x - col, top, x, top + 27, c == 2 ? accentText() : pal.text,
+                        number, align_bi::right, true);
+                }
+            }
+        }
+        y += compareH + CARD_GAP;
+    }
 
     float rowPitch = 40.0f;
     size_t historyRows = cap.history.size();
-
-    bool expandInline = (selectedRun >= 0 && (size_t)selectedRun < historyRows);
 
     float historyH = 66.0f + (float)historyRows * rowPitch;
     if (expandInline)
@@ -2650,18 +2180,18 @@ void draw_batteryinfo_bi::drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite
         historyH = 64.0f;
 
     card(L, y, R, y + historyH);
-    eyebrow(dw, IX, y + 16.0f, i18n_bi::tr("capture.saved", L"SAVED RUNS"));
+    eyebrow(type, IX, y + 16.0f, i18n_bi::tr("capture.saved", L"SAVED RUNS"));
 
     if (cap.history.empty())
     {
-        txt(dw->pTextFormatSmall, IX, y + 34.0f, IR, y + 52.0f, pal.faint,
+        txt(type->small, IX, y + 34.0f, IR, y + 52.0f, pal.faint,
             i18n_bi::tr("capture.none", L"Nothing recorded yet."));
     }
     else
     {
-        txt(dw->pTextFormatMicro, IR - 220.0f, y + 18.0f, IR, y + 32.0f, pal.faint,
+        txt(type->micro, IR - 220.0f, y + 18.0f, IR, y + 32.0f, pal.faint,
             i18n_bi::tr("capture.click", L"Click a run to see its full stats"),
-            DWRITE_TEXT_ALIGNMENT_TRAILING);
+            align_bi::right);
 
         float listY = y + 40.0f;
 
@@ -2670,7 +2200,13 @@ void draw_batteryinfo_bi::drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite
             const capture_bi::summary_bi &h = cap.history[i];
             float ry = listY;
 
-            bool sel = ((int)i == selectedRun);
+            renderedFiles.push_back(h.file);
+            bool sel = !selectedRun.empty() && h.file == selectedRun;
+            if (!sel && (ry + rowPitch <= headerHeight || ry >= viewHeight))
+            {
+                listY += rowPitch;
+                continue;
+            }
             bool hot = isHovered(HIT_CAPTURE_RUN, (int)i);
 
             if (sel)
@@ -2685,22 +2221,23 @@ void draw_batteryinfo_bi::drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite
             fillEl(IX + 4.0f, ry + rowPitch * 0.5f, 3.0f,
                    sel ? accentText() : pal.disabled);
 
-            txt(dw->pTextFormatValue, IX + 18.0f, ry + 5.0f, IX + 210.0f, ry + 23.0f,
-                pal.text, widen(h.process), DWRITE_TEXT_ALIGNMENT_LEADING, true);
-            txt(dw->pTextFormatMicro, IX + 18.0f, ry + 22.0f, IX + 260.0f, ry + 37.0f,
-                pal.faint, widen(h.label), DWRITE_TEXT_ALIGNMENT_LEADING, true);
+            float rowRight = comparing ? IR - 70 : IR;
+            txt(type->value, IX + 18.0f, ry + 5.0f, rowRight - 170.0f, ry + 23.0f,
+                pal.text, widen(h.process), align_bi::left, true);
+            txt(type->micro, IX + 18.0f, ry + 22.0f, rowRight - 170.0f, ry + 37.0f,
+                pal.faint, widen(h.label), align_bi::left, true);
 
-            txt(dw->pTextFormatValue, IR - 210.0f, ry + 5.0f, IR - 22.0f, ry + 23.0f,
-                pal.text, wfmt(L"%.0f fps", h.avgFps), DWRITE_TEXT_ALIGNMENT_TRAILING);
-            txt(dw->pTextFormatMicro, IR - 210.0f, ry + 22.0f, IR - 22.0f, ry + 37.0f,
+            txt(type->value, rowRight - 165.0f, ry + 5.0f, rowRight - 26.0f, ry + 23.0f,
+                pal.text, wfmt(L"%.0f fps", h.avgFps), align_bi::right);
+            txt(type->micro, rowRight - 165.0f, ry + 22.0f, rowRight - 26.0f, ry + 37.0f,
                 pal.muted,
                 h.energyValid ? wfmt(L"%.0f s \u00B7 %.2f Wh", h.seconds, h.energyWh)
                               : wfmt(L"%.0f s", h.seconds),
-                DWRITE_TEXT_ALIGNMENT_TRAILING);
+                align_bi::right);
 
-            float chev = IR - 12.0f;
+            float chev = rowRight - 14.0f;
             float chevY = ry + rowPitch * 0.5f;
-            const D2D1_COLOR_F &chevC = sel ? accentText() : pal.faint;
+            const ink_bi &chevC = sel ? accentText() : pal.faint;
             if (sel)
             {
                 line(chev - 5.0f, chevY - 2.0f, chev, chevY + 3.0f, chevC, 1.6f);
@@ -2712,13 +2249,19 @@ void draw_batteryinfo_bi::drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite
                 line(chev + 3.0f, chevY, chev - 2.0f, chevY + 5.0f, chevC, 1.6f);
             }
 
-            pushHit(D2D1::RectF(IX - 4.0f, ry, IR + 4.0f, ry + rowPitch),
-                    HIT_CAPTURE_RUN, (int)i, nullptr);
+            pushHit(rect_bi(IX - 4.0f, ry, rowRight, ry + rowPitch), HIT_CAPTURE_RUN, (int)i, nullptr);
+            if (comparing)
+            {
+                chip(type, IR - 64, ry + 6, 29, L"A", a == &h, false);
+                chip(type, IR - 29, ry + 6, 29, L"B", b == &h, false);
+                pushHit(rect_bi(IR - 64, ry + 6, IR - 35, ry + 6 + CHIP_H), HIT_COMPARE_A, (int)i, nullptr);
+                pushHit(rect_bi(IR - 29, ry + 6, IR, ry + 6 + CHIP_H), HIT_COMPARE_B, (int)i, nullptr);
+            }
 
             listY += rowPitch;
 
             if (sel)
-                listY += drawRunCard(dw, IX - CARD_PAD + 10.0f, IR + CARD_PAD - 10.0f,
+                listY += drawRunCard(type, IX - CARD_PAD + 10.0f, IR + CARD_PAD - 10.0f,
                                      listY, h, i18n_bi::tr("capture.run_detail", L"RUN DETAIL")) +
                          CARD_GAP;
         }
@@ -2726,26 +2269,26 @@ void draw_batteryinfo_bi::drawCaptureTab(ID2D1HwndRenderTarget *pRT, init_dwrite
 
     y += historyH + CARD_GAP;
 
-    button(dw, L, y, 150.0f, i18n_bi::tr("capture.open_folder", L"Open captures folder"),
+    button(type, L, y, 150.0f, i18n_bi::tr("capture.open_folder", L"Open captures folder"),
            false, isHovered(HIT_ACTION, ACT_OPEN_CAPTURES));
-    pushHit(D2D1::RectF(L, y, L + 150.0f, y + BTN_H), HIT_ACTION, ACT_OPEN_CAPTURES, nullptr);
+    pushHit(rect_bi(L, y, L + 150.0f, y + BTN_H), HIT_ACTION, ACT_OPEN_CAPTURES, nullptr);
 
     y += BTN_H + PAD;
 
     contentHeight = y + scrollOffsetY + FOOTER_H;
     clampScroll();
 
-    drawFooter(dw, i18n_bi::tr("capture.footer",
+    drawFooter(type, i18n_bi::tr("capture.footer",
         L"Frame times are written as CSV, one row per frame."));
     drawScrollbar();
 }
 
-void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwrite_bi *dw,
-                                            overlay_bi *ov)
+void draw_batteryinfo_bi::drawAppearanceTab(canvas_bi *target, typography_bi *type,
+                                            overlay_bi *ov, resource_usage_bi *ru, batteryinfo_bi *bi)
 {
-    beginFrame(pRT);
+    beginFrame(target);
 
-    static const wchar_t *CORNER_NAMES[] = {
+    const wchar_t *CORNER_NAMES[] = {
         i18n_bi::tr("corner.tl", L"Top left"),
         i18n_bi::tr("corner.tr", L"Top right"),
         i18n_bi::tr("corner.bl", L"Bottom left"),
@@ -2758,122 +2301,51 @@ void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwr
     float IW = IR - IX;
     float shift = -scrollOffsetY;
 
-    D2D1_COLOR_F active = accentText();
-    float y = TABBAR_H + PAD + shift;
+    ink_bi active = accentText();
+    float y = headerHeight + PAD + shift;
 
-    // 3 columns so the longer theme names (e.g. "Deuteranopia (Light)") fit.
-    const int themeCols = 3;
-    float chipH = 72.0f;
-    float gap = 8.0f;
-    float previewW = (IW - (themeCols - 1) * gap) / (float)themeCols;
-    int themeRows = (THEME_COUNT + themeCols - 1) / themeCols;
-    float previewY = y + 38.0f;
-    float themeGridBottom = previewY + themeRows * (chipH + gap) - gap;
+    card(L, y, R, y + 60.0f);
+    txt(type->strong, IX, y + 14, IR - 220, y + 46, pal.text,
+        i18n_bi::tr("language.title", L"Interface language"));
+    std::wstring language = i18n_bi::name(i18n_bi::language());
+    if (language.empty())
+        language = widen(i18n_bi::language());
+    float langY = y + (60 - BTN_H) * 0.5f;
+    button(type, IR - 206, langY, 206, language + L"   ▾", false, isHovered(HIT_ACTION, ACT_LANGUAGE));
+    pushHit(rect_bi(IR - 206, langY, IR, langY + BTN_H), HIT_ACTION, ACT_LANGUAGE, nullptr);
+    y += 60 + CARD_GAP;
 
-    // Size the card to the actual grid; a fixed height left the last rows
-    // spilling outside the card.
-    card(L, y, R, themeGridBottom + 14.0f);
-    eyebrow(dw, IX, y + 16.0f, i18n_bi::tr("appearance.theme", L"THEME"));
-
+    card(L, y, R, y + 122);
+    eyebrow(type, IX, y + 16, i18n_bi::tr("appearance.theme", L"THEME"));
+    float tile = (IW - 12) / 2;
     for (int i = 0; i < THEME_COUNT; ++i)
     {
-        int col = i % themeCols;
-        int row = i / themeCols;
-        float bx = IX + col * (previewW + gap);
-
-        D2D1_COLOR_F chipBg = pal.inset;
-        D2D1_COLOR_F chipBorder = pal.border;
-
-        fillRR(bx, previewY + row * (chipH + gap), bx + previewW, previewY + row * (chipH + gap) + chipH,
-               6.0f, chipBg);
-        strokeRR(bx, previewY + row * (chipH + gap), bx + previewW, previewY + row * (chipH + gap) + chipH,
-                 6.0f, chipBorder, 1.0f);
-
-        bool selected = (i == themeIndex);
+        float x = IX + i * (tile + 12);
+        float top = y + 40;
+        bool selected = themeIndex == i;
+        auto paper = ink_bi(i == THEME_DARK ? 0x090909 : 0xFAFAFA);
+        auto ink = ink_bi(i == THEME_DARK ? 0xFAFAFA : 0x090909);
+        fillRR(x, top, x + tile, top + 64, 5, paper);
+        strokeRR(x, top, x + tile, top + 64, 5, selected ? pal.text : pal.borderStrong,
+                 selected || isHovered(HIT_THEME, i) ? 2 : 1);
+        txt(type->title, x + 16, top, x + 60, top + 64, ink, L"Aa");
+        txt(type->strong, x + 70, top, x + tile - 36, top + 64, ink, themeName(i));
+        float dot = x + tile - 21;
+        fillEl(dot, top + 32, 7, ink);
+        fillEl(dot, top + 32, 5.5f, paper);
         if (selected)
-            strokeRR(bx - 2.0f, previewY + row * (chipH + gap) - 2.0f,
-                     bx + previewW + 2.0f, previewY + row * (chipH + gap) + chipH + 2.0f,
-                     8.0f, active, 2.0f);
-        else if (isHovered(HIT_THEME, i))
-            strokeRR(bx - 2.0f, previewY + row * (chipH + gap) - 2.0f,
-                     bx + previewW + 2.0f, previewY + row * (chipH + gap) + chipH + 2.0f,
-                     8.0f, pal.faint, 1.5f);
-
-        D2D1_COLOR_F swatch = accentColor;
-        if (i == THEME_NORD) swatch = c(0x5E81AC);
-        else if (i == THEME_DRACULA) swatch = c(0xBD93F9);
-        else if (i == THEME_GRUVBOX) swatch = c(0x83A598);
-        else if (i == THEME_DEUTERANOPIA_DARK || i == THEME_DEUTERANOPIA_LIGHT) swatch = c(0x4488DD);
-        else if (i == THEME_PROTANOPIA_DARK || i == THEME_PROTANOPIA_LIGHT) swatch = c(0x6699DD);
-        else if (i == THEME_TRITANOPIA_DARK || i == THEME_TRITANOPIA_LIGHT) swatch = c(0xCC3366);
-
-        fillRR(bx + 8.0f, previewY + row * (chipH + gap) + 8.0f,
-               bx + 20.0f, previewY + row * (chipH + gap) + 20.0f, 3.0f, swatch);
-
-        txt(dw->pTextFormatSmall,
-            bx + 28.0f, previewY + row * (chipH + gap) + 6.0f,
-            bx + previewW - 4.0f, previewY + row * (chipH + gap) + 22.0f,
-            selected ? active : pal.text,
-            themeName(i));
-
-        float barY = previewY + row * (chipH + gap) + 30.0f;
-        D2D1_COLOR_F barPal[4] = {swatch, c(0x7FB894), c(0xD9B585), c(0xC98C8C)};
-        float barW = (previewW - 20.0f) / 4.0f;
-        for (int b = 0; b < 4; ++b)
-        {
-            fillRR(bx + 8.0f + b * (barW + 2.0f), barY,
-                   bx + 8.0f + (b + 1) * barW + b * 2.0f, barY + 8.0f,
-                   2.0f, barPal[b]);
-        }
-
-        pushHit(D2D1::RectF(bx, previewY + row * (chipH + gap),
-                            bx + previewW, previewY + row * (chipH + gap) + chipH),
-                HIT_THEME, i, nullptr);
+            fillEl(dot, top + 32, 3.5f, ink);
+        pushHit({x, top, x + tile, top + 64}, HIT_THEME, i, nullptr);
     }
-
-    y = themeGridBottom + 14.0f + CARD_GAP;
-
-    card(L, y, R, y + 146.0f);
-    eyebrow(dw, IX, y + 16.0f, i18n_bi::tr("appearance.accent", L"ACCENT"));
-
-    float swatchY = y + 39.0f;
-    for (size_t i = 0; i < colorPalette.size(); ++i)
-    {
-        float sx = IX + (i % 8) * (SWATCH + SWATCH_GAP);
-        float sy = swatchY + (i / 8) * (SWATCH + SWATCH_GAP);
-
-        fillRR(sx, sy, sx + SWATCH, sy + SWATCH, BTN_R, colorPalette[i]);
-
-        const float eps = 0.01f;
-        if (std::fabs(colorPalette[i].r - accentColor.r) < eps &&
-            std::fabs(colorPalette[i].g - accentColor.g) < eps &&
-            std::fabs(colorPalette[i].b - accentColor.b) < eps)
-        {
-            strokeRR(sx - 4.0f, sy - 4.0f, sx + SWATCH + 4.0f, sy + SWATCH + 4.0f,
-                     8.0f, pal.text, 2.0f);
-        }
-        else if (isHovered(HIT_ACCENT, (int)i))
-        {
-            strokeRR(sx - 4.0f, sy - 4.0f, sx + SWATCH + 4.0f, sy + SWATCH + 4.0f,
-                     8.0f, pal.faint, 1.5f);
-        }
-
-        pushHit(D2D1::RectF(sx, sy, sx + SWATCH, sy + SWATCH), HIT_ACCENT, (int)i, nullptr);
-    }
-
-    txt(dw->pTextFormatMicro, IX, y + 127.0f, IR, y + 142.0f, pal.faint,
-        i18n_bi::tr("appearance.accent.desc",
-            L"Used for highlights, the charge bar and selected controls."));
-
-    y += 146.0f + CARD_GAP;
+    y += 122 + CARD_GAP;
 
     card(L, y, R, y + 145.0f);
-    eyebrow(dw, IX, y + 16.0f, i18n_bi::tr("appearance.position", L"OVERLAY POSITION"));
+    eyebrow(type, IX, y + 16.0f, i18n_bi::tr("appearance.position", L"OVERLAY POSITION"));
 
     float boxY = y + 39.0f;
-    float boxW = 108.0f;
+    float boxGap = 12.0f;
+    float boxW = (IW - 3 * boxGap) / 4;
     float boxH = 68.0f;
-    float boxGap = 16.0f;
 
     for (int i = 0; i < 4; ++i)
     {
@@ -2896,19 +2368,19 @@ void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwr
 
         fillRR(ppx, ppy, ppx + panelW, ppy + panelH, 4.0f, selected ? active : pal.disabled);
 
-        txt(dw->pTextFormatMicro, bx, boxY + boxH + 6.0f, bx + boxW, boxY + boxH + 20.0f,
-            selected ? active : pal.faint, CORNER_NAMES[i], DWRITE_TEXT_ALIGNMENT_CENTER);
+        txt(type->micro, bx, boxY + boxH + 6.0f, bx + boxW, boxY + boxH + 20.0f,
+            selected ? active : pal.faint, CORNER_NAMES[i], align_bi::center);
 
-        pushHit(D2D1::RectF(bx, boxY, bx + boxW, boxY + boxH + 20.0f), HIT_CORNER, i, nullptr);
+        pushHit(rect_bi(bx, boxY, bx + boxW, boxY + boxH + 20.0f), HIT_CORNER, i, nullptr);
     }
 
     y += 145.0f + CARD_GAP;
 
     // Graph height (moved here from the Settings tab). Draggable slider.
     card(L, y, R, y + 74.0f);
-    eyebrow(dw, IX, y + 16.0f, i18n_bi::tr("appearance.graph_height", L"GRAPH HEIGHT"));
-    txt(dw->pTextFormatSmall, IR - 90.0f, y + 12.0f, IR, y + 30.0f, pal.text,
-        wfmt(L"%.1fx", ov ? ov->graphHeightMultiplier : 1.0f), DWRITE_TEXT_ALIGNMENT_TRAILING);
+    eyebrow(type, IX, y + 16.0f, i18n_bi::tr("appearance.graph_height", L"GRAPH HEIGHT"));
+    txt(type->small, IR - 90.0f, y + 12.0f, IR, y + 30.0f, pal.text,
+        wfmt(L"%.1fx", ov ? ov->graphHeightMultiplier : 1.0f), align_bi::right);
     if (ov)
     {
         float gsL = IX;
@@ -2928,15 +2400,15 @@ void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwr
                  gsFill + gsKnobR, gsY + gsH * 0.5f + gsKnobR,
                  gsKnobR, isHovered(HIT_GRAPHHEIGHT, 0) ? active : pal.border, 1.5f);
 
-        graphSliderTrack = D2D1::RectF(gsL, gsY, gsR, gsY + gsH);
-        pushHit(D2D1::RectF(gsL, gsY - 8.0f, gsR, gsY + gsH + 8.0f), HIT_GRAPHHEIGHT, 0, nullptr);
+        graphSliderTrack = rect_bi(gsL, gsY, gsR, gsY + gsH);
+        pushHit(rect_bi(gsL, gsY - 8.0f, gsR, gsY + gsH + 8.0f), HIT_GRAPHHEIGHT, 0, nullptr);
     }
     y += 74.0f + CARD_GAP;
 
     card(L, y, R, y + 246.0f);
-    txt(dw->pTextFormatValue, IX, y + 16.0f, IX + 300.0f, y + 34.0f, pal.text,
+    txt(type->value, IX, y + 16.0f, IX + 300.0f, y + 34.0f, pal.text,
         i18n_bi::tr("appearance.refresh", L"Refresh rate"));
-    txt(dw->pTextFormatMicro, IX, y + 36.0f, IX + 340.0f, y + 51.0f, pal.faint,
+    txt(type->micro, IX, y + 36.0f, IX + 340.0f, y + 51.0f, pal.faint,
         i18n_bi::tr("appearance.refresh.desc", L"Slower redraws cost less while playing"));
 
     const int RATES[4] = {50, 100, 250, 500};
@@ -2951,9 +2423,9 @@ void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwr
         if (on)
         {
             fillRR(bx, y + 21.0f, bx + 52.0f, y + 51.0f, BTN_R, accentColor);
-            txt(dw->pTextFormatMicro, bx, y + 21.0f, bx + 52.0f, y + 51.0f,
-                D2D1::ColorF(0xFFFFFF), wfmt(L"%d ms", RATES[i]),
-                DWRITE_TEXT_ALIGNMENT_CENTER);
+            txt(type->micro, bx, y + 21.0f, bx + 52.0f, y + 51.0f,
+                pal.bg, wfmt(L"%d ms", RATES[i]),
+                align_bi::center);
         }
         else
         {
@@ -2962,11 +2434,11 @@ void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwr
 
             strokeRR(bx, y + 21.0f, bx + 52.0f, y + 51.0f, BTN_R,
                      hot ? pal.faint : pal.border, 1.0f);
-            txt(dw->pTextFormatMicro, bx, y + 21.0f, bx + 52.0f, y + 51.0f, pal.text,
-                wfmt(L"%d ms", RATES[i]), DWRITE_TEXT_ALIGNMENT_CENTER);
+            txt(type->micro, bx, y + 21.0f, bx + 52.0f, y + 51.0f, pal.text,
+                wfmt(L"%d ms", RATES[i]), align_bi::center);
         }
 
-        pushHit(D2D1::RectF(bx, y + 21.0f, bx + 52.0f, y + 51.0f), HIT_REFRESH,
+        pushHit(rect_bi(bx, y + 21.0f, bx + 52.0f, y + 51.0f), HIT_REFRESH,
                 RATES[i], nullptr);
     }
 
@@ -2974,9 +2446,9 @@ void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwr
 
     y += 58.0f;
 
-    txt(dw->pTextFormatValue, IX, y + 16.0f, IX + 300.0f, y + 34.0f, pal.text,
+    txt(type->value, IX, y + 16.0f, IX + 300.0f, y + 34.0f, pal.text,
         i18n_bi::tr("appearance.scale", L"Overlay scale"));
-    txt(dw->pTextFormatMicro, IX, y + 36.0f, IX + 340.0f, y + 51.0f, pal.faint,
+    txt(type->micro, IX, y + 36.0f, IX + 340.0f, y + 51.0f, pal.faint,
         i18n_bi::tr("appearance.scale.desc", L"Size of the in-game panel and its text"));
 
     float scStepY = y + 21.0f;
@@ -2988,10 +2460,10 @@ void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwr
 
     strokeRR(scMinusX, scStepY, scMinusX + 30.0f, scStepY + 30.0f, BTN_R, pal.border, 1.0f);
     line(scMinusX + 9.0f, scStepY + 15.0f, scMinusX + 21.0f, scStepY + 15.0f, pal.text, 1.6f);
-    pushHit(D2D1::RectF(scMinusX, scStepY, scMinusX + 30.0f, scStepY + 30.0f), HIT_SCALE, -1, nullptr);
+    pushHit(rect_bi(scMinusX, scStepY, scMinusX + 30.0f, scStepY + 30.0f), HIT_SCALE, -1, nullptr);
 
-    txt(dw->pTextFormatSmall, IR - 74.0f, scStepY, IR - 32.0f, scStepY + 30.0f, pal.text,
-        wfmt(L"%d%%", ov ? ov->getScale() : 100), DWRITE_TEXT_ALIGNMENT_CENTER);
+    txt(type->small, IR - 74.0f, scStepY, IR - 32.0f, scStepY + 30.0f, pal.text,
+        wfmt(L"%d%%", ov ? ov->getScale() : 100), align_bi::center);
 
     if (isHovered(HIT_SCALE, 1))
         hoverFill(scPlusX, scStepY, scPlusX + 30.0f, scStepY + 30.0f, BTN_R);
@@ -2999,15 +2471,15 @@ void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwr
     strokeRR(scPlusX, scStepY, scPlusX + 30.0f, scStepY + 30.0f, BTN_R, pal.border, 1.0f);
     line(scPlusX + 9.0f, scStepY + 15.0f, scPlusX + 21.0f, scStepY + 15.0f, pal.text, 1.6f);
     line(scPlusX + 15.0f, scStepY + 9.0f, scPlusX + 15.0f, scStepY + 21.0f, pal.text, 1.6f);
-    pushHit(D2D1::RectF(scPlusX, scStepY, scPlusX + 30.0f, scStepY + 30.0f), HIT_SCALE, 1, nullptr);
+    pushHit(rect_bi(scPlusX, scStepY, scPlusX + 30.0f, scStepY + 30.0f), HIT_SCALE, 1, nullptr);
 
     line(IX, y + 66.0f, IR, y + 66.0f, pal.border, 1.0f);
 
     y += 58.0f;
 
-    txt(dw->pTextFormatValue, IX, y + 16.0f, IX + 300.0f, y + 34.0f, pal.text,
+    txt(type->value, IX, y + 16.0f, IX + 300.0f, y + 34.0f, pal.text,
         i18n_bi::tr("appearance.margin", L"Overlay margin"));
-    txt(dw->pTextFormatMicro, IX, y + 36.0f, IX + 320.0f, y + 51.0f, pal.faint,
+    txt(type->micro, IX, y + 36.0f, IX + 320.0f, y + 51.0f, pal.faint,
         i18n_bi::tr("appearance.margin.desc", L"Distance from the screen edge"));
 
     float stepY = y + 21.0f;
@@ -3019,10 +2491,10 @@ void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwr
 
     strokeRR(minusX, stepY, minusX + 30.0f, stepY + 30.0f, BTN_R, pal.border, 1.0f);
     line(minusX + 9.0f, stepY + 15.0f, minusX + 21.0f, stepY + 15.0f, pal.text, 1.6f);
-    pushHit(D2D1::RectF(minusX, stepY, minusX + 30.0f, stepY + 30.0f), HIT_MARGIN, -1, nullptr);
+    pushHit(rect_bi(minusX, stepY, minusX + 30.0f, stepY + 30.0f), HIT_MARGIN, -1, nullptr);
 
-    txt(dw->pTextFormatSmall, IR - 74.0f, stepY, IR - 32.0f, stepY + 30.0f, pal.text,
-        wfmt(L"%d px", ov ? ov->margin : 0), DWRITE_TEXT_ALIGNMENT_CENTER);
+    txt(type->small, IR - 74.0f, stepY, IR - 32.0f, stepY + 30.0f, pal.text,
+        wfmt(L"%d px", ov ? ov->margin : 0), align_bi::center);
 
     if (isHovered(HIT_MARGIN, 1))
         hoverFill(plusX, stepY, plusX + 30.0f, stepY + 30.0f, BTN_R);
@@ -3030,15 +2502,15 @@ void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwr
     strokeRR(plusX, stepY, plusX + 30.0f, stepY + 30.0f, BTN_R, pal.border, 1.0f);
     line(plusX + 9.0f, stepY + 15.0f, plusX + 21.0f, stepY + 15.0f, pal.text, 1.6f);
     line(plusX + 15.0f, stepY + 9.0f, plusX + 15.0f, stepY + 21.0f, pal.text, 1.6f);
-    pushHit(D2D1::RectF(plusX, stepY, plusX + 30.0f, stepY + 30.0f), HIT_MARGIN, 1, nullptr);
+    pushHit(rect_bi(plusX, stepY, plusX + 30.0f, stepY + 30.0f), HIT_MARGIN, 1, nullptr);
 
     line(IX, y + 66.0f, IR, y + 66.0f, pal.border, 1.0f);
 
     y += 58.0f;
 
-    txt(dw->pTextFormatValue, IX, y + 16.0f, IX + 300.0f, y + 34.0f, pal.text,
+    txt(type->value, IX, y + 16.0f, IX + 300.0f, y + 34.0f, pal.text,
         i18n_bi::tr("appearance.opacity", L"Overlay opacity"));
-    txt(dw->pTextFormatMicro, IX, y + 36.0f, IX + 340.0f, y + 51.0f, pal.faint,
+    txt(type->micro, IX, y + 36.0f, IX + 340.0f, y + 51.0f, pal.faint,
         i18n_bi::tr("appearance.opacity.desc", L"Transparency of the in-game panel"));
 
     float alStepY = y + 21.0f;
@@ -3050,10 +2522,10 @@ void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwr
 
     strokeRR(alMinusX, alStepY, alMinusX + 30.0f, alStepY + 30.0f, BTN_R, pal.border, 1.0f);
     line(alMinusX + 9.0f, alStepY + 15.0f, alMinusX + 21.0f, alStepY + 15.0f, pal.text, 1.6f);
-    pushHit(D2D1::RectF(alMinusX, alStepY, alMinusX + 30.0f, alStepY + 30.0f), HIT_ALPHA, -1, nullptr);
+    pushHit(rect_bi(alMinusX, alStepY, alMinusX + 30.0f, alStepY + 30.0f), HIT_ALPHA, -1, nullptr);
 
-    txt(dw->pTextFormatSmall, IR - 74.0f, alStepY, IR - 32.0f, alStepY + 30.0f, pal.text,
-        wfmt(L"%d%%", ov ? (ov->overlayAlpha * 100 / 255) : 100), DWRITE_TEXT_ALIGNMENT_CENTER);
+    txt(type->small, IR - 74.0f, alStepY, IR - 32.0f, alStepY + 30.0f, pal.text,
+        wfmt(L"%d%%", ov ? (ov->overlayAlpha * 100 / 255) : 100), align_bi::center);
 
     if (isHovered(HIT_ALPHA, 1))
         hoverFill(alPlusX, alStepY, alPlusX + 30.0f, alStepY + 30.0f, BTN_R);
@@ -3061,19 +2533,45 @@ void draw_batteryinfo_bi::drawAppearanceTab(ID2D1HwndRenderTarget *pRT, init_dwr
     strokeRR(alPlusX, alStepY, alPlusX + 30.0f, alStepY + 30.0f, BTN_R, pal.border, 1.0f);
     line(alPlusX + 9.0f, alStepY + 15.0f, alPlusX + 21.0f, alStepY + 15.0f, pal.text, 1.6f);
     line(alPlusX + 15.0f, alStepY + 9.0f, alPlusX + 15.0f, alStepY + 21.0f, pal.text, 1.6f);
-    pushHit(D2D1::RectF(alPlusX, alStepY, alPlusX + 30.0f, alStepY + 30.0f), HIT_ALPHA, 1, nullptr);
+    pushHit(rect_bi(alPlusX, alStepY, alPlusX + 30.0f, alStepY + 30.0f), HIT_ALPHA, 1, nullptr);
 
-    y += 72.0f + PAD;
+    y += 72 + CARD_GAP;
+    bool open = behaviorOpen;
+    buildGroupRows(GROUP_BEHAVIOR, ov, ru, bi, rowScratch);
+    float start = y + 64;
+    float end = start + (open ? ROW_H * rowScratch.size() + 8 : 0);
+    card(L, y, R, end);
+    txt(type->strong, IX, y + 9, IR - 40, y + 33, pal.text,
+        i18n_bi::tr("group.behavior", L"Behavior"));
+    txt(type->small, IX, y + 32, IR - 40, y + 53, pal.faint,
+        i18n_bi::tr("group.behavior.desc", L"Startup, tray and overlay behavior"));
+    txt(type->header, IR - 30, y, IR, y + 64, pal.muted, open ? L"−" : L"+", align_bi::center);
+    pushHit({L, y, R, y + 64}, HIT_BEHAVIOR, 0, nullptr);
+    if (open)
+    {
+        int index = 0;
+        for (const auto &row : rowScratch)
+        {
+            line(IX, start, IR, start, pal.border, 1);
+            txt(type->value, IX, start + 5, IR - 65, start + 26, pal.text, row.label);
+            txt(type->label, IX, start + 26, IR - 65, start + 45, pal.faint, row.desc);
+            toggle(IR - TOGGLE_W, start + (ROW_H - TOGGLE_H) / 2,
+                   row.show == &ov->clickable ? !*row.show : *row.show, false);
+            pushHit({L, start, R, start + ROW_H}, HIT_TOGGLE, index++, row.show);
+            start += ROW_H;
+        }
+    }
+    y = end + PAD;
 
     contentHeight = y + scrollOffsetY;
     clampScroll();
     drawScrollbar();
 }
 
-void draw_batteryinfo_bi::drawAboutTab(ID2D1HwndRenderTarget *pRT, init_dwrite_bi *dw,
+void draw_batteryinfo_bi::drawAboutTab(canvas_bi *target, typography_bi *type,
                                        const diag_bi &diag, const update_view_bi &upd)
 {
-    beginFrame(pRT);
+    beginFrame(target);
 
     float L = contentLeft();
     float R = contentRight();
@@ -3081,46 +2579,46 @@ void draw_batteryinfo_bi::drawAboutTab(ID2D1HwndRenderTarget *pRT, init_dwrite_b
     float IR = R - CARD_PAD;
     float shift = -scrollOffsetY;
 
-    float y = TABBAR_H + PAD + shift;
+    float y = headerHeight + PAD + shift;
 
     card(L, y, R, y + 176.0f);
     logoMark(IX, y + 20.0f, 48.0f);
 
-    txt(dw->pTextFormatTitle, IX + 64.0f, y + 21.0f, IX + 320.0f, y + 53.0f, pal.text, L"Kestrel");
-    txt(dw->pTextFormatLabel, IX + 64.0f, y + 54.0f, IX + 360.0f, y + 70.0f, pal.muted,
+    txt(type->title, IX + 64.0f, y + 21.0f, IX + 320.0f, y + 53.0f, pal.text, L"Kestrel");
+    txt(type->label, IX + 64.0f, y + 54.0f, IX + 360.0f, y + 70.0f, pal.muted,
         wfmt(i18n_bi::trf("about.version", L"Version %d.%d.%d \u00B7 portable build"),
              APP_VERSION_MAJOR, APP_VERSION_MINOR, APP_VERSION_PATCH));
 
-    txt(dw->pTextFormatSmall, IX, y + 89.0f, IR, y + 107.0f, pal.muted,
+    txt(type->small, IX, y + 89.0f, IR, y + 107.0f, pal.muted,
         i18n_bi::tr("about.desc1",
             L"Battery health, CPU and GPU load, package power and real"));
-    txt(dw->pTextFormatSmall, IX, y + 107.0f, IR, y + 125.0f, pal.muted,
+    txt(type->small, IX, y + 107.0f, IR, y + 125.0f, pal.muted,
         i18n_bi::tr("about.desc2",
             L"per-application frame timing, in an always-on-top overlay."));
 
-    button(dw, IX, y + 137.0f, 96.0f, i18n_bi::tr("about.repository", L"Repository"),
+    button(type, IX, y + 137.0f, 96.0f, i18n_bi::tr("about.repository", L"Repository"),
            false, isHovered(HIT_ACTION, ACT_OPEN_REPO));
-    pushHit(D2D1::RectF(IX, y + 137.0f, IX + 96.0f, y + 137.0f + BTN_H),
+    pushHit(rect_bi(IX, y + 137.0f, IX + 96.0f, y + 137.0f + BTN_H),
             HIT_ACTION, ACT_OPEN_REPO, nullptr);
 
-    button(dw, IX + 106.0f, y + 137.0f, 116.0f, i18n_bi::tr("about.issue", L"Report an issue"),
+    button(type, IX + 106.0f, y + 137.0f, 158.0f, i18n_bi::tr("about.issue", L"Report an issue"),
            false, isHovered(HIT_ACTION, ACT_OPEN_ISSUES));
-    pushHit(D2D1::RectF(IX + 106.0f, y + 137.0f, IX + 222.0f, y + 137.0f + BTN_H),
+    pushHit(rect_bi(IX + 106.0f, y + 137.0f, IX + 264.0f, y + 137.0f + BTN_H),
             HIT_ACTION, ACT_OPEN_ISSUES, nullptr);
 
-    button(dw, IX + 232.0f, y + 137.0f, 74.0f, i18n_bi::tr("about.licence", L"Licence"),
+    button(type, IX + 274.0f, y + 137.0f, 90.0f, i18n_bi::tr("about.licence", L"Licence"),
            false, isHovered(HIT_ACTION, ACT_OPEN_LICENCE));
-    pushHit(D2D1::RectF(IX + 232.0f, y + 137.0f, IX + 306.0f, y + 137.0f + BTN_H),
+    pushHit(rect_bi(IX + 274.0f, y + 137.0f, IX + 364.0f, y + 137.0f + BTN_H),
             HIT_ACTION, ACT_OPEN_LICENCE, nullptr);
 
     y += 176.0f + CARD_GAP;
 
     float updateH = 116.0f;
     card(L, y, R, y + updateH);
-    eyebrow(dw, IX, y + 16.0f, i18n_bi::tr("about.updates", L"UPDATES"));
+    eyebrow(type, IX, y + 16.0f, i18n_bi::tr("about.updates", L"UPDATES"));
 
     std::wstring status;
-    D2D1_COLOR_F statusColor = pal.muted;
+    ink_bi statusColor = pal.muted;
 
     std::wstring primaryLabel = i18n_bi::tr("about.check", L"Check for updates");
     int primaryAction = ACT_CHECK_UPDATE;
@@ -3175,7 +2673,7 @@ void draw_batteryinfo_bi::drawAboutTab(ID2D1HwndRenderTarget *pRT, init_dwrite_b
         break;
     }
 
-    txt(dw->pTextFormatSmall, IX, y + 34.0f, IR, y + 52.0f, statusColor, status);
+    txt(type->small, IX, y + 34.0f, IR, y + 52.0f, statusColor, status);
 
     if (upd.state == 4)
     {
@@ -3188,16 +2686,16 @@ void draw_batteryinfo_bi::drawAboutTab(ID2D1HwndRenderTarget *pRT, init_dwrite_b
 
     if (primaryEnabled)
     {
-        button(dw, IX, btnY, primaryW, primaryLabel, true,
+        button(type, IX, btnY, primaryW, primaryLabel, true,
                isHovered(HIT_ACTION, primaryAction));
-        pushHit(D2D1::RectF(IX, btnY, IX + primaryW, btnY + BTN_H),
+        pushHit(rect_bi(IX, btnY, IX + primaryW, btnY + BTN_H),
                 HIT_ACTION, primaryAction, nullptr);
     }
     else
     {
         fillRR(IX, btnY, IX + primaryW, btnY + BTN_H, BTN_R, pal.inset);
-        txt(dw->pTextFormatSmall, IX, btnY, IX + primaryW, btnY + BTN_H, pal.disabled,
-            primaryLabel, DWRITE_TEXT_ALIGNMENT_CENTER);
+        txt(type->small, IX, btnY, IX + primaryW, btnY + BTN_H, pal.disabled,
+            primaryLabel, align_bi::center);
     }
 
     if (upd.backupAvailable)
@@ -3210,8 +2708,8 @@ void draw_batteryinfo_bi::drawAboutTab(ID2D1HwndRenderTarget *pRT, init_dwrite_b
                                      : wfmt(i18n_bi::trf("about.rollback_to", L"Roll back to %ls"),
                                             widen(upd.backupVersion).c_str());
 
-        button(dw, rollX, btnY, rollW, rollLabel, false, isHovered(HIT_ACTION, ACT_ROLLBACK));
-        pushHit(D2D1::RectF(rollX, btnY, rollX + rollW, btnY + BTN_H),
+        button(type, rollX, btnY, rollW, rollLabel, false, isHovered(HIT_ACTION, ACT_ROLLBACK));
+        pushHit(rect_bi(rollX, btnY, rollX + rollW, btnY + BTN_H),
                 HIT_ACTION, ACT_ROLLBACK, nullptr);
     }
 
@@ -3219,7 +2717,7 @@ void draw_batteryinfo_bi::drawAboutTab(ID2D1HwndRenderTarget *pRT, init_dwrite_b
 
     float diagH = 335.0f;
     card(L, y, R, y + diagH);
-    eyebrow(dw, IX, y + 16.0f,
+    eyebrow(type, IX, y + 16.0f,
             i18n_bi::tr("about.diag_title", L"WHAT KESTREL CAN READ ON THIS MACHINE"));
 
     struct diag_row
@@ -3233,8 +2731,10 @@ void draw_batteryinfo_bi::drawAboutTab(ID2D1HwndRenderTarget *pRT, init_dwrite_b
 
     diag_row d0 = {i18n_bi::tr("about.diag_frame", L"Frame timing (ETW)"),
                    diag.frameTiming ? i18n_bi::tr("about.active", L"Active")
-                                    : widen(diag.frameReason),
+                                    : diag.frameReason,
                    diag.frameTiming};
+    if (!diag.process.empty())
+        d0.status += L" · " + widen(diag.process);
     if (d0.status.empty())
         d0.status = i18n_bi::tr("about.unavailable", L"Unavailable");
     lines.push_back(d0);
@@ -3276,18 +2776,21 @@ void draw_batteryinfo_bi::drawAboutTab(ID2D1HwndRenderTarget *pRT, init_dwrite_b
         if (i > 0)
             line(IX, ry, IR, ry, pal.border, 1.0f);
 
-        fillEl(IX + 4.0f, ry + 20.0f, 4.0f, lines[i].ok ? pal.ok : pal.warn);
-        txt(dw->pTextFormatValue, IX + 20.0f, ry + 11.0f, IX + 240.0f, ry + 29.0f,
+        if (lines[i].ok)
+            fillEl(IX + 5, ry + 20, 4, pal.text);
+        else
+            strokeRR(IX + 1, ry + 16, IX + 9, ry + 24, 4, pal.faint, 1);
+        txt(type->value, IX + 20.0f, ry + 11.0f, IX + 240.0f, ry + 29.0f,
             pal.text, lines[i].label);
-        txt(dw->pTextFormatLabel, IR - 260.0f, ry + 11.0f, IR, ry + 29.0f,
+        txt(type->label, IX + 244.0f, ry + 11.0f, IR, ry + 29.0f,
             lines[i].ok ? pal.muted : pal.warn, lines[i].status,
-            DWRITE_TEXT_ALIGNMENT_TRAILING);
+            align_bi::right, true);
     }
 
     float logY = y + diagH - 46.0f;
-    button(dw, IX, logY - 1.0f, 110.0f, i18n_bi::tr("about.open_log", L"Open log file"),
+    button(type, IX, logY - 1.0f, 110.0f, i18n_bi::tr("about.open_log", L"Open log file"),
            false, isHovered(HIT_ACTION, ACT_OPEN_LOG));
-    pushHit(D2D1::RectF(IX, logY - 1.0f, IX + 110.0f, logY + 31.0f),
+    pushHit(rect_bi(IX, logY - 1.0f, IX + 110.0f, logY + 31.0f),
             HIT_ACTION, ACT_OPEN_LOG, nullptr);
 
     y += diagH + PAD;
@@ -3295,7 +2798,7 @@ void draw_batteryinfo_bi::drawAboutTab(ID2D1HwndRenderTarget *pRT, init_dwrite_b
     contentHeight = y + scrollOffsetY + FOOTER_H;
     clampScroll();
 
-    drawFooter(dw, i18n_bi::tr("about.footer", L"MIT licence \u00B7 github.com/semiloker/Kestrel"));
+    drawFooter(type, i18n_bi::tr("about.footer", L"MIT licence \u00B7 github.com/semiloker/Kestrel"));
     drawScrollbar();
 }
 
@@ -3306,16 +2809,9 @@ draw_batteryinfo_bi::click_result_bi draw_batteryinfo_bi::handleClick(POINT curs
 {
     click_result_bi result;
 
-    for (size_t i = 0; i < hits.size(); ++i)
+    if (const auto *hit = findHit(cursorPos))
     {
-        const hit_bi &h = hits[i];
-
-        if (h.kind != HIT_TAB && h.rect.top < TABBAR_H)
-            continue;
-
-        if (!inRect(h.rect, cursorPos))
-            continue;
-
+        const hit_bi &h = *hit;
         result.handled = true;
 
         switch (h.kind)
@@ -3324,6 +2820,29 @@ draw_batteryinfo_bi::click_result_bi draw_batteryinfo_bi::handleClick(POINT curs
             setTab((selected_option)h.index);
             break;
 
+        case HIT_SHORTCUT:
+            setTab(h.index == 0 ? SETTINGS : CAPTURE);
+            scrollOffsetY = 0;
+            break;
+
+        case HIT_BEHAVIOR:
+            behaviorOpen = !behaviorOpen;
+            break;
+
+        case HIT_EDITOR:
+            editorPage = static_cast<editor_page_bi>(h.index);
+            if (settingsGroup == GROUP_BEHAVIOR)
+                settingsGroup = GROUP_FRAME;
+            expandedMetric = -1;
+            scrollOffsetY = 0;
+            break;
+
+        case HIT_FORMAT:
+            expandedMetric = expandedMetric == h.index ? -1 : h.index;
+            break;
+
+        case HIT_LABEL:
+        case HIT_RANGE:
         case HIT_TOGGLE:
         case HIT_ROW_CHIP:
         case HIT_GRAPH_CHIP:
@@ -3357,17 +2876,7 @@ draw_batteryinfo_bi::click_result_bi draw_batteryinfo_bi::handleClick(POINT curs
 
         case HIT_THEME:
             setTheme(h.index);
-            result.needsBrushRebuild = true;
             result.needsSave = true;
-            break;
-
-        case HIT_ACCENT:
-            if (h.index >= 0 && h.index < (int)colorPalette.size())
-            {
-                accentColor = colorPalette[h.index];
-                result.needsBrushRebuild = true;
-                result.needsSave = true;
-            }
             break;
 
         case HIT_CORNER:
@@ -3464,11 +2973,16 @@ draw_batteryinfo_bi::click_result_bi draw_batteryinfo_bi::handleClick(POINT curs
                     }
                     if (pos >= 0)
                     {
-                        int swap = (h.kind == HIT_MOVEUP) ? pos - 1 : pos + 1;
-                        if (swap >= 0 && swap < (int)order.size())
+                        int step = h.kind == HIT_MOVEUP ? -1 : 1;
+                        for (int next = pos + step; next >= 0 && next < (int)order.size(); next += step)
                         {
-                            std::swap(order[pos], order[swap]);
-                            result.needsSave = true;
+                            const auto &m = ov->hud.metrics[order[next]];
+                            if (m.graph == ov->hud.metrics[metricId].graph && m.show)
+                            {
+                                std::swap(order[pos], order[next]);
+                                result.needsSave = true;
+                                break;
+                            }
                         }
                     }
                 }
@@ -3496,14 +3010,45 @@ draw_batteryinfo_bi::click_result_bi draw_batteryinfo_bi::handleClick(POINT curs
             }
             break;
 
+        case HIT_DURATION:
+            duration = capture_bi::validDuration(h.index);
+            result.needsSave = true;
+            break;
+
+        case HIT_COMPARE_MODE:
+            comparing = !comparing;
+            runA.clear();
+            runB.clear();
+            selectedRun.clear();
+            break;
+
         case HIT_CAPTURE_RUN:
-            selectedRun = (selectedRun == h.index) ? -1 : h.index;
+        case HIT_COMPARE_A:
+        case HIT_COMPARE_B:
+            if (h.index >= 0 && (size_t)h.index < renderedFiles.size())
+            {
+                const auto &file = renderedFiles[h.index];
+                auto &target = h.kind == HIT_CAPTURE_RUN ? selectedRun : h.kind == HIT_COMPARE_A ? runA : runB;
+                if (h.kind != HIT_CAPTURE_RUN)
+                {
+                    auto &other = h.kind == HIT_COMPARE_A ? runB : runA;
+                    if (other == file)
+                        other.clear();
+                }
+                target = target == file ? "" : file;
+                if (h.kind != HIT_CAPTURE_RUN && !runA.empty() && !runB.empty() &&
+                    (scrollOffsetY > compareOffset ||
+                     compareOffset - scrollOffsetY + headerHeight + PAD + COMPARISON_H > viewHeight - FOOTER_H))
+                    scrollOffsetY = compareOffset;
+            }
             break;
 
         case HIT_USERPRESET_APPLY:
             if (h.index >= 0 && h.index < 3 && !userPreset[h.index].empty())
             {
                 applyLayout(userPreset[h.index], ov, ru, bi);
+                editorPage = EDIT_LAYOUT;
+                scrollOffsetY = 0;
                 result.needsSave = true;
             }
             break;
@@ -3527,9 +3072,6 @@ draw_batteryinfo_bi::click_result_bi draw_batteryinfo_bi::handleClick(POINT curs
 
         if (result.needsSave)
             settingsDirty = true;
-
-        if (result.handled)
-            return result;
     }
 
     return result;

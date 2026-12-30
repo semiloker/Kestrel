@@ -8,8 +8,8 @@ static const UINT TRAY_ICON_FLAGS = NIF_ICON | NIF_MESSAGE | NIF_TIP;
 
 tray_icon_bi::tray_icon_bi()
 {
-    ZeroMemory(&nid, sizeof(NOTIFYICONDATA));
-    nid.cbSize = sizeof(NOTIFYICONDATA);
+    ZeroMemory(&nid, sizeof(NOTIFYICONDATAW));
+    nid.cbSize = sizeof(NOTIFYICONDATAW);
     nid.uID = 1;
     nid.uFlags = TRAY_ICON_FLAGS;
     nid.uCallbackMessage = TRAY_CALLBACK_MESSAGE;
@@ -44,9 +44,9 @@ bool tray_icon_bi::add(HWND hwnd, HICON hIcon)
     nid.uFlags = TRAY_ICON_FLAGS;
     nid.uCallbackMessage = TRAY_CALLBACK_MESSAGE;
 
-    if (!Shell_NotifyIcon(NIM_ADD, &nid))
+    if (!Shell_NotifyIconW(NIM_ADD, &nid))
     {
-        log_bi::writeErr(GetLastError(), "tray: Shell_NotifyIcon(NIM_ADD) failed");
+        log_bi::writeErr(GetLastError(), "tray: Shell_NotifyIconW(NIM_ADD) failed");
         return false;
     }
 
@@ -62,7 +62,7 @@ void tray_icon_bi::remove()
     if (!visible_)
         return;
 
-    Shell_NotifyIcon(NIM_DELETE, &nid);
+    Shell_NotifyIconW(NIM_DELETE, &nid);
     visible_ = false;
 }
 
@@ -77,16 +77,16 @@ bool tray_icon_bi::restore()
     return add(owner_, icon_);
 }
 
-void tray_icon_bi::updateTooltip(const std::string &text)
+void tray_icon_bi::updateTooltip(const std::wstring &text)
 {
-    strncpy_s(nid.szTip, text.c_str(), sizeof(nid.szTip) - 1);
+    wcsncpy_s(nid.szTip, text.c_str(), _TRUNCATE);
 
     if (!visible_)
         return;
 
     // Modify through a copy: narrowing the stored uFlags to NIF_TIP would
     // corrupt the next NIM_ADD.
-    NOTIFYICONDATA mod = nid;
+    NOTIFYICONDATAW mod = nid;
     mod.uFlags = NIF_TIP;
-    Shell_NotifyIcon(NIM_MODIFY, &mod);
+    Shell_NotifyIconW(NIM_MODIFY, &mod);
 }

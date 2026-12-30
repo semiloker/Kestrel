@@ -700,6 +700,11 @@ void resource_usage_bi::readSnapshot(CpuInfo *cpu, RamInfo *ram, GpuInfo *gpu,
 
     gpuInfo.gpuLoad = sampledGpu.gpuLoad;
     gpuInfo.gpuLoadValue = sampledGpu.gpuLoadValue;
+    gpuInfo.gpuFanRpm = sampledGpu.gpuFanRpm;
+    gpuInfo.gpuFanMaxRpm = sampledGpu.gpuFanMaxRpm;
+    gpuInfo.gpuFanAvailable = sampledGpu.gpuFanAvailable;
+    gpuInfo.busyPid = sampledGpu.busyPid;
+    gpuInfo.busyIntervalMs = sampledGpu.busyIntervalMs;
     gpuInfo.vramUsedMB = sampledGpu.vramUsedMB;
     gpuInfo.vramTotalMB = sampledGpu.vramTotalMB;
     gpuInfo.vramAvailable = sampledGpu.vramAvailable;
@@ -1502,7 +1507,8 @@ bool resource_usage_bi::updateGpuTimeInto(DWORD pid, double *busyMsOut, GpuInfo 
 
         if (pid != 0 && prefixLen > 0 && wcsncmp(name, prefix, (size_t)prefixLen) == 0)
         {
-            ++matched;
+            if (prev != gpuTimePrev.end())
+                ++matched;
             pidDelta100ns += delta;
         }
     }
@@ -1513,6 +1519,8 @@ bool resource_usage_bi::updateGpuTimeInto(DWORD pid, double *busyMsOut, GpuInfo 
     ULONGLONG now = GetTickCount64();
     double elapsedMs = (gpuLastTick != 0 && now > gpuLastTick) ? (double)(now - gpuLastTick) : 0.0;
     gpuLastTick = now;
+    gpu.busyIntervalMs = elapsedMs;
+    gpu.busyPid = pid;
 
     if (elapsedMs > 0.5)
     {

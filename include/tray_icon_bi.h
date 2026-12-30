@@ -12,7 +12,7 @@ public:
 
     bool add(HWND hwnd, HICON hIcon);
     void remove();
-    void updateTooltip(const std::string &text);
+    void updateTooltip(const std::wstring &text);
 
     // Re-adds the icon after explorer restarted, but only if it was supposed to
     // be on screen. No-op otherwise.
@@ -25,7 +25,7 @@ public:
     static UINT taskbarCreatedMessage();
 
 private:
-    NOTIFYICONDATA nid;
+    NOTIFYICONDATAW nid;
     HWND owner_ = NULL;
     HICON icon_ = NULL;
     bool visible_ = false;

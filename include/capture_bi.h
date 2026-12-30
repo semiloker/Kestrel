@@ -56,6 +56,12 @@ public:
     bool active() const { return recording; }
 
     void start(const std::string &processName, DWORD processId);
+    static int validDuration(int seconds)
+    {
+        return seconds == 30 || seconds == 60 || seconds == 120 ? seconds : 0;
+    }
+    void limitDuration(int seconds);
+    bool expired() const;
     bool stop(summary_bi *out);
     void discard();
 
@@ -99,6 +105,7 @@ private:
     DWORD targetPid;
     LONGLONG startTime100ns;
     LONGLONG lastTime100ns;
+    LONGLONG deadline100ns = 0;
 
     double fullChargedWh;
 

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(Kestrel
-    VERSION 1.6.0.0
+    VERSION 1.7.0.0
     LANGUAGES CXX C
     DESCRIPTION "Kestrel - Battery, system and frame-time overlay for Windows"
 )
@@ -60,8 +60,6 @@ set(WIN_LIBS
     gdi32
     shell32
     setupapi
-    d2d1
-    dwrite
     dwmapi
     pdh
     iphlpapi
@@ -80,9 +78,15 @@ set(WIN_LIBS
     dxgi
 )
 
+# The Areole raster and text subset is vendored for offline builds.
+file(GLOB AREOLE_SOURCES CONFIGURE_DEPENDS "third_party/areole/src/*.c")
+add_library(areole STATIC ${AREOLE_SOURCES})
+set_target_properties(areole PROPERTIES C_STANDARD 90 C_EXTENSIONS OFF)
+target_include_directories(areole PUBLIC third_party/areole/include third_party/areole/src)
+
 # Executable
 add_executable(kestrel WIN32 ${SRC_FILES})
-target_link_libraries(kestrel PRIVATE ${WIN_LIBS})
+target_link_libraries(kestrel PRIVATE areole ${WIN_LIBS})
 
 # Compile options
 target_compile_options(kestrel PRIVATE
@@ -97,8 +101,6 @@ target_compile_options(kestrel PRIVATE
 # Precompiled header - CMake handles PCH automatically
 target_precompile_headers(kestrel PRIVATE
     <windows.h>
-    <d2d1.h>
-    <dwrite.h>
     <pdh.h>
     <vector>
     <string>
@@ -120,7 +122,7 @@ add_custom_command(
         ${CMAKE_CURRENT_SOURCE_DIR}/${RC_FILE}
         -O coff
         -o ${CMAKE_CURRENT_BINARY_DIR}/app_rc.o
-    DEPENDS ${RC_FILE} ${RC_MANIFEST} ${ICON_FILE} ${CMAKE_CURRENT_SOURCE_DIR}/include/resource_bi.h ${CMAKE_CURRENT_SOURCE_DIR}/include/app_identity_bi.h
+    DEPENDS ${RC_FILE} ${RC_MANIFEST} ${ICON_FILE} lang/ru.lang lang/zh.lang ${CMAKE_CURRENT_SOURCE_DIR}/include/resource_bi.h ${CMAKE_CURRENT_SOURCE_DIR}/include/app_identity_bi.h
     COMMENT "Compiling resources with windres"
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
 )
@@ -165,11 +167,24 @@ if(KESTREL_BUILD_TESTS)
 
     file(GLOB_RECURSE TEST_SRC_FILES "tests/*.cpp")
 
+    # Capture boundary tests deliberately stub file paths and logging.
+    set(CAPTURE_TEST ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_capture_boundaries.cpp)
+    list(REMOVE_ITEM TEST_SRC_FILES ${CAPTURE_TEST})
+    add_executable(capture_tests ${CAPTURE_TEST} src/frame_stats_bi.cpp)
+    target_link_libraries(capture_tests PRIVATE Catch2::Catch2WithMain)
+    add_test(NAME capture_tests COMMAND capture_tests)
+
     add_executable(kestrel_tests
         ${TEST_SRC_FILES}
+        src/canvas_bi.cpp
         src/hud_bi.cpp
         src/frame_stats_bi.cpp
+        src/i18n_bi.cpp
+        src/paths_bi.cpp
+        src/logger_bi.cpp
     )
+    add_dependencies(kestrel_tests kestrel_res capture_tests)
+    target_link_libraries(kestrel_tests PRIVATE areole ${CMAKE_CURRENT_BINARY_DIR}/app_rc.o shell32 gdi32)
     target_include_directories(kestrel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(kestrel_tests PRIVATE Catch2::Catch2WithMain)
 
@@ -180,7 +195,7 @@ if(KESTREL_BUILD_TESTS)
     # Link Windows libs needed by tested code
     target_link_libraries(kestrel_tests PRIVATE
         wbemuuid ole32 oleaut32 uuid setupapi pdh iphlpapi advapi32
-        d2d1 dwrite dwmapi shlwapi version dxgi
+        dwmapi shlwapi version dxgi
     )
 
     add_test(NAME kestrel_tests COMMAND kestrel_tests)

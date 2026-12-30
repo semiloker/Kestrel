@@ -6,7 +6,8 @@
 #include <vector>
 #include <cstddef>
 
-#define HUD_SAMPLE_COUNT 240
+constexpr ULONGLONG HUD_WINDOW_MS = 24000;
+constexpr size_t HUD_SAMPLE_COUNT = HUD_WINDOW_MS / 25 + 1;
 #define HUD_SAMPLE_INTERVAL_MS 100
 #define HUD_PDH_EVERY_N_TICKS 2
 
@@ -20,6 +21,10 @@ public:
     explicit hud_series_bi(size_t capacity = HUD_SAMPLE_COUNT);
 
     void push(double value);
+    void advance(ULONGLONG now, unsigned interval);
+    float position(size_t i) const;
+    bool connected(size_t i) const;
+    ULONGLONG revision() const { return version; }
     void reset();
 
     double at(size_t i) const;
@@ -33,7 +38,17 @@ public:
     double percentile(double p) const;
 
 private:
-    std::vector<double> data;
+    struct point_bi
+    {
+        double value;
+        ULONGLONG tick;
+        bool join;
+    };
+    std::vector<point_bi> data;
+    size_t slot(size_t i) const;
+    void recompute();
+    ULONGLONG clock = 0, version = 0;
+    bool sampled = false, gap = false, timed = false;
     size_t head;
     size_t count;
 
@@ -129,6 +144,8 @@ struct hud_metric_bi
     hud_graph_id_bi graph;
     bool show;
     bool graphed;
+    bool showLabel = true;
+    bool showRange = true;
     bool available;
     hud_series_bi series;
 
@@ -143,7 +160,16 @@ struct hud_element_bi
     hud_row_bi row;
     hud_graph_id_bi graph;
 
-    hud_element_bi() : kind(HUD_EL_ROW), graph(HUD_G_NONE) {}
+    bool operator==(const hud_element_bi &other) const
+    {
+        if (kind != other.kind)
+            return false;
+        if (kind == HUD_EL_GRAPH)
+            return graph == other.graph;
+        return row.left == other.row.left && row.right == other.row.right && row.color == other.row.color;
+    }
+
+    hud_element_bi() : kind(HUD_EL_ROW), row{}, graph(HUD_G_NONE) {}
 };
 
 class hud_bi
@@ -218,6 +244,8 @@ public:
     void setApi(const char *apiName);
     void setMemory(double usedGB, double totalGB);
 
+    void beginTick(ULONGLONG now, unsigned interval);
+    void resetFrames();
     void push(hud_metric_id_bi id, double value) { metrics[id].series.push(value); }
 
     void clearExtraRows();
@@ -228,6 +256,7 @@ public:
     bool graphHasContent(hud_graph_id_bi g) const;
 
     int columns() const;
+    double graphScale(hud_graph_id_bi group) const;
     int columnsFor(const std::vector<hud_element_bi> &layout) const;
 
     void buildLayoutInto(std::vector<hud_element_bi> &out) const;

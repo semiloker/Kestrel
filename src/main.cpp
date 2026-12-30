@@ -13,11 +13,12 @@
 #include <cmath>
 #include <cwchar>
 #include <format>
+#include <set>
 
 const char win_bi::szClassName[] = APP_WINDOW_CLASS;
 
 #define WINDOW_DIP_W 550
-#define WINDOW_DIP_H 750
+#define WINDOW_DIP_H 460
 
 namespace
 {
@@ -343,13 +344,10 @@ bool win_bi::Register()
 bool win_bi::Create(int nCmdShow, bool startInTray)
 {
     bi_bi.reset(new batteryinfo_bi());
-    initd2d1_bi.reset(new init_d2d1_bi());
-    initdwrite_bi.reset(new init_dwrite_bi());
     draw_bibi_bi.reset(new draw_batteryinfo_bi());
     ru_bi.reset(new resource_usage_bi());
     ov_bi.reset(new overlay_bi());
 
-    ov_bi->margin = initdwrite_bi->overlay_pos_x;
     ov_bi->hud.initStaticInfo(ru_bi->gpuInfo.gpuName);
 
     // First run == no settings file yet (load() does not create one).
@@ -361,8 +359,11 @@ bool win_bi::Create(int nCmdShow, bool startInTray)
         log_bi::write("settings: %s", r.error().c_str());
     settings.applyTo(ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
 
-    i18n_bi::load(settings.getString("ui.language", "en"));
+    // Fill global defaults once, before applying sparse overrides from older INIs.
+    settings.collectFrom(ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
+    i18n_bi::load(settings.getString("ui.language", firstRun_ ? "auto" : "en"));
 
+    draw_bibi_bi->duration = capture_bi::validDuration(settings.getInt("capture.duration", 0));
     batteryHistory.setEnabled(settings.getBool("battery.history", true));
     batteryHistory.setIntervalMinutes(settings.getInt("battery.historyMinutes", 5));
 
@@ -390,20 +391,22 @@ bool win_bi::Create(int nCmdShow, bool startInTray)
     float scale = (float)dpi_bi::forSystem() / 96.0f;
 
     RECT frame = {0, 0,
-                  (LONG)(WINDOW_DIP_W * scale + 0.5f),
-                  (LONG)(WINDOW_DIP_H * scale + 0.5f)};
-    AdjustWindowRectEx(&frame, WS_OVERLAPPEDWINDOW, FALSE, WS_EX_CLIENTEDGE);
+                  (LONG)(960 * scale + 0.5f),
+                  (LONG)(768 * scale + 0.5f)};
+    AdjustWindowRectEx(&frame, WS_OVERLAPPEDWINDOW, FALSE, 0);
 
     int windowWidth = frame.right - frame.left;
     int windowHeight = frame.bottom - frame.top;
 
-    int screenWidth = GetSystemMetrics(SM_CXSCREEN);
-    int screenHeight = GetSystemMetrics(SM_CYSCREEN);
-    int x = (screenWidth - windowWidth) / 2;
-    int y = (screenHeight - windowHeight) / 2;
+    RECT work{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    windowWidth = (std::min)(windowWidth, (int)(work.right - work.left));
+    windowHeight = (std::min)(windowHeight, (int)(work.bottom - work.top));
+    int x = work.left + (work.right - work.left - windowWidth) / 2;
+    int y = work.top + (work.bottom - work.top - windowHeight) / 2;
 
     hwnd = CreateWindowEx(
-        WS_EX_CLIENTEDGE, szClassName, szClassName, WS_OVERLAPPEDWINDOW,
+        0, szClassName, szClassName, WS_OVERLAPPEDWINDOW,
         x, y, windowWidth, windowHeight,
         NULL, NULL, hInstance, this);
 
@@ -426,7 +429,10 @@ bool win_bi::Create(int nCmdShow, bool startInTray)
     }
 
     if (firstRun_)
+    {
+        RunAction(draw_batteryinfo_bi::ACT_LANGUAGE);
         RunStartupWizard();
+    }
 
     return true;
 }
@@ -573,36 +579,29 @@ LRESULT CALLBACK win_bi::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
 void win_bi::OnPaint(HWND hwnd)
 {
     PAINTSTRUCT ps;
-    BeginPaint(hwnd, &ps);
-
-    initd2d1_bi->InitDirect2D();
-    ID2D1HwndRenderTarget *pRenderTarget = initd2d1_bi->GetOrCreateRenderTarget(hwnd);
-    if (pRenderTarget)
+    HDC dc = BeginPaint(hwnd, &ps);
+    if (dc && buffer.resize(hwnd))
     {
-        pRenderTarget->BeginDraw();
-
-        draw_bibi_bi->initBrush(pRenderTarget);
-        initdwrite_bi->InitGraph();
-        draw_bibi_bi->setDWriteFactory(initdwrite_bi->pDWriteFactory);
-        draw_bibi_bi->clearBackground(pRenderTarget);
+        auto canvas = buffer.canvas(dpi_bi::scaleForWindow(hwnd));
+        draw_bibi_bi->clearBackground(&canvas);
 
         if (draw_bibi_bi->selectedTab == draw_batteryinfo_bi::BATTERY_INFO)
         {
-            draw_bibi_bi->drawBatteryTab(pRenderTarget, initdwrite_bi.get(), bi_bi.get());
+            draw_bibi_bi->drawBatteryTab(&canvas, &typography, bi_bi.get());
         }
         else if (draw_bibi_bi->selectedTab == draw_batteryinfo_bi::SETTINGS)
         {
-            draw_bibi_bi->drawSettingsTab(pRenderTarget, initdwrite_bi.get(),
+            draw_bibi_bi->drawSettingsTab(&canvas, &typography,
                                           ov_bi.get(), ru_bi.get(), bi_bi.get());
         }
         else if (draw_bibi_bi->selectedTab == draw_batteryinfo_bi::CAPTURE)
         {
-            draw_bibi_bi->drawCaptureTab(pRenderTarget, initdwrite_bi.get(),
+            draw_bibi_bi->drawCaptureTab(&canvas, &typography,
                                          BuildCaptureView());
         }
         else if (draw_bibi_bi->selectedTab == draw_batteryinfo_bi::APPEARANCE)
         {
-            draw_bibi_bi->drawAppearanceTab(pRenderTarget, initdwrite_bi.get(), ov_bi.get());
+            draw_bibi_bi->drawAppearanceTab(&canvas, &typography, ov_bi.get(), ru_bi.get(), bi_bi.get());
         }
         else if (draw_bibi_bi->selectedTab == draw_batteryinfo_bi::ABOUT_ME)
         {
@@ -621,11 +620,11 @@ void win_bi::OnPaint(HWND hwnd)
 
             view.backupVersion = view.backupAvailable ? cachedBackupVersion : std::string();
 
-            draw_bibi_bi->drawAboutTab(pRenderTarget, initdwrite_bi.get(),
+            draw_bibi_bi->drawAboutTab(&canvas, &typography,
                                        BuildDiagnostics(), view);
         }
 
-        draw_bibi_bi->drawTabBar(pRenderTarget, initdwrite_bi.get());
+        draw_bibi_bi->drawTabBar(&canvas, &typography, ov_bi.get());
 
         if (ov_bi)
         {
@@ -635,12 +634,7 @@ void win_bi::OnPaint(HWND hwnd)
                 ov_bi->DestroyOverlayWindow();
         }
 
-        HRESULT hr = pRenderTarget->EndDraw();
-        if (FAILED(hr) || hr == D2DERR_RECREATE_TARGET)
-        {
-            draw_bibi_bi->releaseDeviceResources();
-            initd2d1_bi->DiscardRenderTarget();
-        }
+        buffer.present(dc);
     }
     EndPaint(hwnd, &ps);
 }
@@ -657,7 +651,6 @@ void win_bi::OnDpiChanged(WPARAM wParam, LPARAM lParam)
                      SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
-    initd2d1_bi->UpdateDpi(hwnd);
     InvalidateRect(hwnd, NULL, TRUE);
 
     if (ov_bi && ov_bi->show_on_screen_display)
@@ -672,6 +665,16 @@ void win_bi::OnDpiChanged(WPARAM wParam, LPARAM lParam)
 void win_bi::OnHotKey(WPARAM wParam)
 {
     HotkeyManager::Action a = hotkeys.identify(wParam);
+
+    // A hotkey can arrive before the first timer tick after Alt+Tab.
+    // Resolve the editing scope before changing a game's presentation.
+    if (!captureMgr.active() && a != HotkeyManager::ACTION_CAPTURE)
+    {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+        if (pid && pid != GetCurrentProcessId() && pid != lastProfilePid)
+            UpdateOverlayHud();
+    }
 
     switch (a)
     {
@@ -714,7 +717,7 @@ void win_bi::ToggleOverlay()
     {
         ov_bi->DestroyOverlayWindow();
     }
-
+    SaveSettings();
     InvalidateRect(hwnd, NULL, TRUE);
 }
 
@@ -730,6 +733,8 @@ void win_bi::ToggleCapture()
     }
     else
     {
+        // The HUD timer may have been idle since the last foreground change.
+        UpdateOverlayHud();
         if (hudTargetPid == 0 || !etwTrace || !etwTrace->running())
         {
             MessageBoxW(
@@ -749,9 +754,14 @@ void win_bi::ToggleCapture()
     }
 
     if (!stopping || captureMgr.active())
+    {
         captureMgr.toggle(etw_bi::processName(hudTargetPid), hudTargetPid);
+        if (captureMgr.active())
+            captureMgr.getCapture().limitDuration(draw_bibi_bi->duration);
+        captureLowValid = false;
+    }
     draw_bibi_bi->setTab(draw_batteryinfo_bi::CAPTURE);
-    if (ov_bi && ov_bi->show_on_screen_display)
+    if (ov_bi && (ov_bi->show_on_screen_display || captureMgr.active()))
         UpdateOverlayHud();
     InvalidateRect(hwnd, NULL, TRUE);
 }
@@ -779,10 +789,13 @@ void win_bi::UpdateTrayTooltip()
     if (!trayIcon.visible() || !bi_bi)
         return;
 
-    std::string tooltip =
-        "Power State: " + bi_bi->info_1s.PowerState + "\n" +
-        "Charge: " + bi_bi->info_1s.ChargeLevel + "\n" +
-        "Voltage: " + bi_bi->info_1s.Voltage;
+    const auto &info = bi_bi->info_1s;
+    std::wstring tooltip = info.onLine ? i18n_bi::tr("batt.on_mains", L"On mains")
+                                       : i18n_bi::tr("batt.on_battery", L"On battery");
+    tooltip += L"\n" + std::wstring(i18n_bi::tr("tray.charge", L"Charge")) + L"  " + paths_bi::utf8ToWide(info.ChargeLevel);
+    tooltip += L"\n" + std::wstring(i18n_bi::tr("tray.voltage", L"Voltage")) + L"  " + paths_bi::utf8ToWide(info.Voltage);
+    if (!bi_bi->present)
+        tooltip = i18n_bi::tr("batt.none", L"No battery detected");
 
     trayIcon.updateTooltip(tooltip);
 }
@@ -862,6 +875,7 @@ void win_bi::OnCreate(HWND hwnd)
     draw_bibi_bi->processElevated = autostart_bi::isElevated();
 
     UpdateOverlayHud();
+    draw_bibi_bi->sampleOverview(*ru_bi);
 }
 
 void win_bi::OnCommand([[maybe_unused]] WPARAM wParam)
@@ -870,7 +884,6 @@ void win_bi::OnCommand([[maybe_unused]] WPARAM wParam)
 
 void win_bi::OnResize(WPARAM wParam)
 {
-    initd2d1_bi->ResizeRenderTarget(hwnd);
     InvalidateRect(hwnd, nullptr, FALSE);
 
     if (wParam == SIZE_MINIMIZED)
@@ -921,6 +934,11 @@ void win_bi::collectFrames()
 
     frameStats.trimToWindow(now, 20.0);
 
+    ULONGLONG nowMs = GetTickCount64();
+    if (!ov_bi->hud.showLows || nowMs - lastStatsTick < 250 ||
+        ((!ov_bi->show_on_screen_display || ov_bi->overlayAutoHidden) && !IsWindowVisible(hwnd)))
+        return;
+    lastStatsTick = nowMs;
     ov_bi->hud.low1Valid = frameStats.hasEnoughFor(0.01);
     ov_bi->hud.low01Valid = frameStats.hasEnoughFor(0.001);
     ov_bi->hud.low1PercentFps = frameStats.lowFps(0.01);
@@ -978,7 +996,10 @@ void win_bi::UpdateDerivedMetrics()
     hud.capturing = captureMgr.getCapture().active();
     hud.captureSeconds = hud.capturing ? captureMgr.getCapture().elapsedSeconds() : 0.0;
     hud.captureFrames = captureMgr.getCapture().frameCount();
+}
 
+void win_bi::collectPower()
+{
     if (captureMgr.getCapture().active())
     {
         bool powerAccepted =
@@ -999,6 +1020,7 @@ void win_bi::UpdateDerivedMetrics()
         }
     }
 }
+
 draw_batteryinfo_bi::capture_view_bi win_bi::BuildCaptureView()
 {
     draw_batteryinfo_bi::capture_view_bi view;
@@ -1009,15 +1031,17 @@ draw_batteryinfo_bi::capture_view_bi win_bi::BuildCaptureView()
     view.seconds = captureMgr.getCapture().elapsedSeconds();
     view.frames = captureMgr.getCapture().frameCount();
     view.liveFps = captureMgr.getCapture().liveAverageFps();
-    view.liveLow1 = captureMgr.getCapture().liveLow1Fps();
-    view.liveLow1Valid = captureMgr.getCapture().liveLow1Valid();
+    view.liveLow1 = captureLow;
+    view.liveLow1Valid = captureLowValid;
 
     view.hasLast = captureMgr.hasLastSummary();
     view.finalizeFailed = captureMgr.finalizeFailed();
     view.last = captureMgr.lastSummary();
 
     captureMgr.loadHistory();
-    view.history = captureMgr.history();
+    for (const auto &run : captureMgr.history())
+        if (draw_bibi_bi->gameFilter.empty() || run.process == draw_bibi_bi->gameFilter)
+            view.history.push_back(run);
 
     return view;
 }
@@ -1028,6 +1052,7 @@ void win_bi::UpdateOverlayHud()
         return;
 
     ++hudTick;
+    ov_bi->hud.beginTick(GetTickCount64(), ov_bi->refreshMs);
 
     std::vector<resource_usage_bi::AdapterInfo> snapAdapters;
     ru_bi->readSnapshot(&snapCpu, &snapRam, &snapGpu, &snapGpuBusyMs, &snapGpuBusyValid, &snapAdapters);
@@ -1050,6 +1075,8 @@ void win_bi::UpdateOverlayHud()
     if (hudTargetPid != lastProfilePid)
     {
         lastProfilePid = hudTargetPid;
+        ov_bi->hud.resetFrames();
+        haveGpuMs = false;
         frameStats.reset();
         lastFrameDataTick = 0;
         if (etwTrace)
@@ -1059,9 +1086,8 @@ void win_bi::UpdateOverlayHud()
         if (exe == "?" || exe == "<access denied>" || exe == "<unknown>")
             exe.clear();
 
-        settings.setProfile(exe);
-        settings.applyTo(ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
         currentProfileExe = exe;
+        SelectProfile(settings.hasProfile(exe) ? exe : "");
     }
 
     etw_bi::sample_bi s;
@@ -1104,7 +1130,13 @@ void win_bi::UpdateOverlayHud()
     {
         if (measuredPid != hudApiPid)
         {
+            frameStats.reset();
+            etwTrace->discardFrames();
+            lastFrameDataTick = 0;
+            haveGpuMs = false;
+            ov_bi->hud.resetFrames();
             hudApiPid = measuredPid;
+            measuredExe = etw_bi::processName(measuredPid);
             etw_bi::api_bi detected = etw_bi::detectApi(measuredPid);
             hudApiName = etw_bi::apiName(detected);
             etwTrace->autoConfigForApi(detected);
@@ -1116,9 +1148,26 @@ void win_bi::UpdateOverlayHud()
     ru_bi->setSamplerTarget(measuredPid);
 
     double gpuBusyMs = snapGpuBusyMs;
-    bool gpuTimeOk = snapGpuBusyValid;
+    bool gpuTimeOk = snapGpuBusyValid && snapGpu.busyPid == measuredPid &&
+                     snapGpu.busyIntervalMs > 0.5;
+    if (!gpuTimeOk)
+        haveGpuMs = false;
 
     collectFrames();
+    collectPower();
+    if (captureMgr.getCapture().expired())
+    {
+        captureMgr.stopActive();
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
+
+    // Recording keeps the ETW target and power sampler live independently
+    // of both the HUD and the settings preview.
+    bool inspecting = IsWindowVisible(hwnd) && !IsIconic(hwnd) &&
+                      (draw_bibi_bi->selectedTab == draw_batteryinfo_bi::SETTINGS ||
+                       draw_bibi_bi->selectedTab == draw_batteryinfo_bi::ABOUT_ME);
+    if (captureMgr.active() && !inspecting && (!ov_bi->show_on_screen_display || ov_bi->overlayAutoHidden))
+        return;
 
     if (etwTrace && etwTrace->running())
     {
@@ -1130,7 +1179,6 @@ void win_bi::UpdateOverlayHud()
 
         ov_bi->hud.metrics[HUD_M_FPS].available = frameDataFresh;
         ov_bi->hud.metrics[HUD_M_PRE].available = frameDataFresh;
-        ov_bi->hud.metrics[HUD_M_GPUMS].available = frameDataFresh;
 
         if (s.valid)
         {
@@ -1139,7 +1187,7 @@ void win_bi::UpdateOverlayHud()
 
             if (gpuTimeOk)
             {
-                double window = (double)ru_bi->samplerInterval() / 1000.0;
+                double window = snapGpu.busyIntervalMs / 1000.0;
                 double framesThisWindow = s.fps * window;
 
                 if (framesThisWindow > 0.01)
@@ -1152,6 +1200,13 @@ void win_bi::UpdateOverlayHud()
             if (haveGpuMs)
                 ov_bi->hud.push(HUD_M_GPUMS, lastGpuMsPerFrame);
         }
+        ov_bi->hud.metrics[HUD_M_GPUMS].available = frameDataFresh && haveGpuMs;
+    }
+    else
+    {
+        ov_bi->hud.resetFrames();
+        haveGpuMs = false;
+        lastFrameDataTick = 0;
     }
 
     ov_bi->hud.metrics[HUD_M_CPUW].available = snapCpu.packagePowerAvailable;
@@ -1318,12 +1373,17 @@ void win_bi::UpdateOverlayHud()
         }
     }
 
-    ov_bi->Render();
+    if (ov_bi->show_on_screen_display && !ov_bi->overlayAutoHidden)
+        ov_bi->Render();
 }
 
 void win_bi::OnKeyDown(WPARAM wParam)
 {
-    if (wParam == VK_ESCAPE && ru_bi->exit_on_key_esc == true)
+    if (wParam != VK_ESCAPE)
+        return;
+    if (draw_bibi_bi->backToOverlay())
+        InvalidateRect(hwnd, nullptr, FALSE);
+    else if (ru_bi->exit_on_key_esc)
         SendMessage(hwnd, WM_CLOSE, 0, 0);
 }
 
@@ -1478,22 +1538,13 @@ void win_bi::OnLeftButtonDown([[maybe_unused]] WPARAM wParam, LPARAM lParam)
         log_bi::write("overlay refresh set to %d ms", ov_bi->refreshMs);
     }
 
-    if (result.needsBrushRebuild)
-    {
-        ID2D1HwndRenderTarget *pRT = initd2d1_bi->GetOrCreateRenderTarget(hwnd);
-        if (pRT)
-            draw_bibi_bi->updateBrushes(pRT);
-    }
-
     if (result.action != draw_batteryinfo_bi::ACT_NONE)
         RunAction(result.action);
 
     if (result.needsSave)
         SaveSettings();
 
-    if (ov_bi && ov_bi->show_on_screen_display)
-        UpdateOverlayHud();
-
+    UpdateOverlayHud();
     InvalidateRect(hwnd, nullptr, TRUE);
 }
 
@@ -1501,6 +1552,35 @@ void win_bi::RunAction(int action)
 {
     switch (action)
     {
+    case draw_batteryinfo_bi::ACT_LANGUAGE:
+    {
+        const char *codes[] = {"auto", "en", "ru", "zh"};
+        TASKDIALOG_BUTTON choices[4]{};
+        TASKDIALOGCONFIG cfg{};
+        cfg.cbSize = sizeof(cfg);
+        cfg.hwndParent = hwnd;
+        cfg.dwFlags = TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+        cfg.pszWindowTitle = L"Kestrel";
+        cfg.pszMainInstruction = i18n_bi::tr("language.title", L"Interface language");
+        for (int i = 0; i < 4; ++i)
+        {
+            choices[i] = {100 + i, i18n_bi::name(codes[i])};
+            if (i18n_bi::language() == codes[i])
+                cfg.nDefaultButton = choices[i].nButtonID;
+        }
+        cfg.cButtons = 4;
+        cfg.pButtons = choices;
+        int choice = 0;
+        if (SUCCEEDED(TaskDialogIndirect(&cfg, &choice, nullptr, nullptr)) && choice >= 100 && choice < 104)
+        {
+            i18n_bi::load(codes[choice - 100]);
+            SaveSettings();
+            UpdateTrayTooltip();
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        break;
+    }
+
     case draw_batteryinfo_bi::ACT_RESTART_ADMIN:
         if (!ru_bi->start_As_Admin)
         {
@@ -1552,6 +1632,34 @@ void win_bi::RunAction(int action)
         ToggleCapture();
         break;
 
+    case draw_batteryinfo_bi::ACT_FILTER:
+    {
+        std::set<std::string> unique;
+        for (const auto &s : captureMgr.history())
+            unique.insert(s.process);
+        std::vector<std::string> options(unique.begin(), unique.end());
+        HMENU menu = CreatePopupMenu();
+        if (!menu)
+            break;
+        const auto &filter = draw_bibi_bi->gameFilter;
+        AppendMenuW(menu, MF_STRING | (filter.empty() ? MF_CHECKED : 0), 1, i18n_bi::tr("capture.filter", L"All games"));
+        for (size_t i = 0; i < options.size(); ++i)
+            AppendMenuW(menu, MF_STRING | (filter == options[i] ? MF_CHECKED : 0), i + 2,
+                        paths_bi::utf8ToWide(options[i]).c_str());
+        POINT p{};
+        GetCursorPos(&p);
+        int id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, p.x, p.y, 0, hwnd, nullptr);
+        DestroyMenu(menu);
+        if (id > 0 && (size_t)id <= options.size() + 1)
+        {
+            draw_bibi_bi->gameFilter = id == 1 ? "" : options[id - 2];
+            draw_bibi_bi->selectedRun.clear();
+            draw_bibi_bi->runA.clear();
+            draw_bibi_bi->runB.clear();
+        }
+        break;
+    }
+
     case draw_batteryinfo_bi::ACT_OPEN_CAPTURES:
     {
         std::wstring dir = capture_bi::capturesDir();
@@ -1591,18 +1699,10 @@ void win_bi::RunAction(int action)
         }
         break;
 
+    case draw_batteryinfo_bi::ACT_PROFILES:
     case draw_batteryinfo_bi::ACT_SAVE_PROFILE:
-    {
-        std::string exe = etw_bi::processName(hudTargetPid);
-        if (exe != "?" && exe != "<access denied>" && exe != "<unknown>")
-        {
-            settings.saveProfile(exe, ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
-            if (auto r = settings.save(); !r.ok())
-                log_bi::write("settings: %s", r.error().c_str());
-            log_bi::write("profile: saved for '%s'", exe.c_str());
-        }
+        ShowProfiles(action == draw_batteryinfo_bi::ACT_SAVE_PROFILE);
         break;
-    }
 
     case draw_batteryinfo_bi::ACT_ROLLBACK:
         SaveSettings();
@@ -1643,15 +1743,17 @@ draw_batteryinfo_bi::diag_bi win_bi::BuildDiagnostics()
         diag.frameTiming = etwTrace->running() &&
                            ov_bi && ov_bi->hud.metrics[HUD_M_FPS].available;
 
+        diag.process = measuredExe;
         if (!etwTrace->running())
-            diag.frameReason = autostart_bi::isElevated() ? "Trace session refused"
-                                                          : "Needs administrator";
+            diag.frameReason = autostart_bi::isElevated()
+                ? i18n_bi::tr("diag.refused", L"Trace session refused")
+                : i18n_bi::tr("diag.denied", L"Needs administrator");
         else if (!diag.frameTiming)
-            diag.frameReason = "No frames from the foreground app";
+            diag.frameReason = i18n_bi::tr("diag.wait", L"Waiting for frames");
     }
     else
     {
-        diag.frameReason = "Not started";
+        diag.frameReason = i18n_bi::tr("diag.stopped", L"Not started");
     }
 
     if (ru_bi)
@@ -1698,6 +1800,22 @@ void win_bi::OnTimer(WPARAM wParam)
         bi_bi->present = infoOk && statusOk;
         bi_bi->QueryBatteryTemperature();
         batteryHistory.tick(bi_bi.get());
+
+        if (IsWindowVisible(hwnd) && !IsIconic(hwnd) &&
+            draw_bibi_bi->selectedTab == draw_batteryinfo_bi::BATTERY_INFO)
+        {
+            ru_bi->readSnapshot(&snapCpu, &snapRam, &snapGpu, &snapGpuBusyMs, &snapGpuBusyValid, nullptr);
+            draw_bibi_bi->sampleOverview(*ru_bi);
+        }
+
+        // Never partition the full capture on WM_PAINT (hover, resize, scroll).
+        if (captureMgr.active() && IsWindowVisible(hwnd) && !IsIconic(hwnd) &&
+            draw_bibi_bi->selectedTab == draw_batteryinfo_bi::CAPTURE)
+        {
+            captureLowValid = captureMgr.getCapture().liveLow1Valid();
+            if (captureLowValid)
+                captureLow = captureMgr.getCapture().liveLow1Fps();
+        }
 
         UpdateTrayTooltip();
 
@@ -1764,8 +1882,7 @@ void win_bi::OnTimer(WPARAM wParam)
                     ov_bi->overlayAutoHidden = false;
                     ShowWindow(ov_bi->g_hwnd, SW_SHOWNOACTIVATE);
                 }
-                else if (!wantShow && !ov_bi->overlayAutoHidden && ov_bi->g_hwnd &&
-                         IsWindowVisible(ov_bi->g_hwnd))
+                else if (!wantShow && !ov_bi->overlayAutoHidden && ov_bi->g_hwnd)
                 {
                     ov_bi->overlayAutoHidden = true;
                     ShowWindow(ov_bi->g_hwnd, SW_HIDE);
@@ -1776,13 +1893,21 @@ void win_bi::OnTimer(WPARAM wParam)
                 ov_bi->overlayAutoHidden = false;
                 if (ov_bi->g_hwnd)
                     ShowWindow(ov_bi->g_hwnd, SW_SHOWNOACTIVATE);
-                ov_bi->Render();
             }
 
-            if (ov_bi->show_on_screen_display || captureMgr.getCapture().active())
+            DWORD foregroundPid = 0;
+            GetWindowThreadProcessId(GetForegroundWindow(), &foregroundPid);
+            bool switched = foregroundPid && foregroundPid != GetCurrentProcessId() && foregroundPid != lastProfilePid;
+            bool preview = IsWindowVisible(hwnd) && !IsIconic(hwnd) &&
+                           (draw_bibi_bi->selectedTab == draw_batteryinfo_bi::SETTINGS ||
+                            draw_bibi_bi->selectedTab == draw_batteryinfo_bi::ABOUT_ME);
+            bool visible = ov_bi->show_on_screen_display && !ov_bi->overlayAutoHidden;
+            bool needed = switched || preview || visible || captureMgr.active();
+            ru_bi->setSamplerInterval(needed ? 250 : 1000);
+            if (needed)
                 UpdateOverlayHud();
-            else
-                collectFrames();
+            else if (etwTrace)
+                etwTrace->discardFrames();
         }
         else
         {
@@ -1812,16 +1937,110 @@ void win_bi::OnGetMinMaxInfo(LPARAM lParam)
     RECT frame = {0, 0,
                   (LONG)(WINDOW_DIP_W * scale + 0.5f),
                   (LONG)(WINDOW_DIP_H * scale + 0.5f)};
-    AdjustWindowRectEx(&frame, WS_OVERLAPPEDWINDOW, FALSE, WS_EX_CLIENTEDGE);
+    AdjustWindowRectEx(&frame, WS_OVERLAPPEDWINDOW, FALSE, 0);
 
     MINMAXINFO *mmi = (MINMAXINFO *)lParam;
     mmi->ptMinTrackSize.x = frame.right - frame.left;
     mmi->ptMinTrackSize.y = frame.bottom - frame.top;
 }
 
+void win_bi::SelectProfile(const std::string &name)
+{
+    int oldRate = ov_bi->refreshMs;
+    settings.setProfile(name);
+    settings.applyTo(ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
+    draw_bibi_bi->profileChanged(name, currentProfileExe);
+    if (oldRate != ov_bi->refreshMs)
+        SetTimer(hwnd, 3, ov_bi->refreshMs, nullptr);
+    ov_bi->updateClickThrough();
+    if (!ov_bi->show_on_screen_display)
+        ov_bi->DestroyOverlayWindow();
+    else if (!ov_bi->g_hwnd)
+        ov_bi->CreateOverlayWindow(hInstance, hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void win_bi::ShowProfiles(bool saveForGame)
+{
+    if (captureMgr.active())
+        return;
+    auto names = settings.profileList();
+    auto current = settings.currentProfile();
+    auto game = currentProfileExe;
+    if (!game.empty() && !settings.hasProfile(game))
+        names.insert(names.begin(), game);
+
+    enum { GLOBAL = 1, RESET, COPY, FIRST = 10 };
+    int selection = COPY;
+    if (!saveForGame)
+    {
+        HMENU menu = CreatePopupMenu();
+        if (!menu)
+            return;
+        AppendMenuW(menu, MF_STRING | (current.empty() ? MF_CHECKED : 0), GLOBAL,
+                    i18n_bi::tr("profile.global", L"Global settings"));
+        for (size_t i = 0; i < names.size(); ++i)
+        {
+            auto title = paths_bi::utf8ToWide(names[i]);
+            if (names[i] == game)
+                title += L"   ·   " + std::wstring(i18n_bi::tr("profile.game", L"Game"));
+            AppendMenuW(menu, MF_STRING | (names[i] == current ? MF_CHECKED : 0), FIRST + i, title.c_str());
+        }
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        if (!game.empty() && current != game)
+        {
+            std::wstring label = i18n_bi::tr("profile.copy", L"Copy current layout to");
+            label += L"   " + paths_bi::utf8ToWide(game);
+            AppendMenuW(menu, MF_STRING, COPY, label.c_str());
+        }
+        AppendMenuW(menu, MF_STRING | (current.empty() ? MF_GRAYED : 0), RESET,
+                    i18n_bi::tr("profile.reset", L"Reset profile"));
+        POINT p{};
+        GetCursorPos(&p);
+        selection = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, p.x, p.y, 0, hwnd, nullptr);
+        DestroyMenu(menu);
+    }
+    if (!selection || captureMgr.active())
+        return;
+    SaveSettings();
+    std::string next;
+    if (selection == RESET)
+    {
+        if (current.empty() || MessageBoxW(hwnd,
+            i18n_bi::tr("profile.confirm", L"Restore global settings for this application?"),
+            paths_bi::utf8ToWide(current).c_str(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
+            return;
+        settings.deleteProfile(current);
+    }
+    else if (selection == COPY)
+    {
+        if (game.empty())
+        {
+            MessageBoxW(hwnd, i18n_bi::tr("profile.missing", L"Focus the game first, then return to Kestrel."),
+                        L"Kestrel", MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        if (game == current)
+            return;
+        if (settings.hasProfile(game) && MessageBoxW(hwnd,
+            i18n_bi::tr("profile.overwrite", L"Overwrite the saved profile?"),
+            paths_bi::utf8ToWide(game).c_str(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
+            return;
+        if (!settings.copyProfile(game))
+            return;
+        next = game;
+    }
+    else if (selection >= FIRST && (size_t)(selection - FIRST) < names.size())
+        next = names[selection - FIRST];
+    SelectProfile(next);
+    SaveSettings();
+}
+
 void win_bi::SaveSettings()
 {
     settings.collectFrom(ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
+    settings.setString("ui.language", i18n_bi::language());
+    settings.setInt("capture.duration", draw_bibi_bi->duration);
     settings.setBool("battery.history", batteryHistory.isEnabled());
     settings.setInt("battery.historyMinutes", batteryHistory.getIntervalMinutes());
     if (auto r = settings.save(); !r.ok())
@@ -1829,7 +2048,7 @@ void win_bi::SaveSettings()
 }
 
 // UX-08: guided first-run. Native TaskDialog (comctl32 v6 is in the manifest) —
-// no custom D2D wizard needed. Picks overlay corner + autostart, and points the
+// The native dialog collects the overlay corner and startup preferences.
 // user at the admin setting that unlocks frame timing. Strings go through i18n.
 void win_bi::RunStartupWizard()
 {
@@ -1952,9 +2171,6 @@ void win_bi::OnDestroy()
     etwTrace.reset();
     ov_bi.reset();
 
-    if (initdwrite_bi)
-        initdwrite_bi->CleanupDirectWrite();
-
     if (ru_bi)
     {
         ru_bi->stopSampler();
@@ -1962,7 +2178,6 @@ void win_bi::OnDestroy()
     }
 
     draw_bibi_bi.reset();
-    initd2d1_bi.reset();
     ru_bi.reset();
     bi_bi.reset();
 

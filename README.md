@@ -16,11 +16,9 @@ in an always-on-top overlay you can keep open while you play.
 
 <br>
 
-<img src="assets/graph.png" alt="The Kestrel overlay in use" width="330">
+<img src="assets/overlay-preview.png" alt="Kestrel's overlay editor with the Gaming preset" width="820">
 
-<sub>The overlay, showing metrics grouped by unit with an independently scaled
-graph per group. Frame rows read as dashes here because this capture was taken
-without administrator rights.</sub>
+<sub>The editor previews the same panel you see in a game. The example uses simulated readings.</sub>
 
 </div>
 
@@ -39,18 +37,18 @@ Kestrel sits between the two on purpose:
   than a ring-0 MSR driver. The same rule sets the ceiling on what Kestrel can
   tell you about CPU temperature — see [Temperatures](#temperatures), which is
   honest about it.
-- **Real frame timing, not an estimate.** Frame rate, frame interval and
-  per-frame GPU time come from ETW, the same event stream Intel PresentMon uses,
-  attributed to the process that is actually rendering.
+- **Per-process frame timing.** Kestrel uses ETW present events for frame rate
+  and intervals. It estimates GPU time per frame from the process's GPU engine
+  counters over the measured sampling interval.
 - **Honest about missing data.** When a value cannot be measured, Kestrel shows a
   dash. It never prints a plausible-looking zero in place of a number it does not
   have, and it writes the reason to a log you can read.
 - **Small footprint.** The overlay redraw rate is yours to pick, and performance
   counters are sampled on a background thread so neither the window nor the
   overlay ever waits on them.
-- **Built for laptops.** Kestrel is the only one of these tools that knows what
-  a frame costs you: frames per watt, and a warning when your charger cannot
-  keep up with the load.
+- **Built for laptops.** Compare the frames delivered per watt-hour of CPU
+  package energy across two runs. The overlay also warns when your charger
+  cannot keep up with the load.
 
 ### What Kestrel deliberately will not do
 
@@ -72,15 +70,17 @@ alongside Kestrel.
 
 ### Overlay
 
-- Per-pixel alpha overlay drawn with Direct2D and DirectWrite, styled after the
-  Apple Metal Performance HUD
+- The window and the per-pixel alpha overlay use [Areole](https://github.com/semiloker/areole).
+  Try the black or white theme under **Settings**.
 - Stays above composited fullscreen and borderless windowed games
 - Any of the four screen corners, adjustable margin
-- Rolling graphs holding 24 seconds of history, grouped by unit so frame rate,
-  milliseconds, percentages, temperatures, memory and watts each get an
-  independently scaled plot
-- Per-metric visibility and per-metric graph toggles
-- Redraw rate of 50, 100, 250 or 500 ms
+- Rolling graphs cover 24 seconds at every refresh interval. Missing samples
+  leave gaps. Each group shares a scale and a unit.
+- Choose **FPS only** for a compact number. Open **Overlay > Choose metrics**
+  to switch rows on or off. Expand a row for its label, min/max range, graph
+  and order controls where available. The preview uses the overlay's scales.
+- Refresh every 50, 100, 250 or 500 ms. Hidden panels skip rendering. Unchanged
+  frames skip presentation. Recording continues when the overlay is hidden.
 - Global hotkeys: `Ctrl+Alt+H` to show and hide, `Ctrl+Alt+1/2/3` to switch
   preset, `Ctrl+Alt+B` to start and stop a recording
 
@@ -92,9 +92,9 @@ alongside Kestrel.
   MangoHud and CapFrameX use, so the numbers are comparable between tools.
   Each figure stays a dash until enough frames exist to mean anything: 100
   frames for the 1% low, 1000 for the 0.1%
-- **CPU or GPU bound**, from per-frame GPU time against frame interval
-- Real per-frame GPU time, measured from the graphics kernel scheduler rather
-  than derived from a utilisation percentage
+- A CPU/GPU bottleneck indicator compares estimated GPU time to the frame
+  interval. This is a sampling-based hint. It cannot identify the duration
+  of any individual GPU job.
 - Graphics API detection: D3D9, D3D11, D3D12, OpenGL, Vulkan
 - Automatically follows the process that is presenting frames, so the reading
   survives alt-tabbing out of the game
@@ -105,7 +105,7 @@ alongside Kestrel.
 - CPU package power in watts, read from hardware RAPL counters
 - **Frames per watt**, the number that tells you whether raising the power limit
   actually bought you anything
-- GPU utilisation and per-process GPU time
+- GPU utilisation and estimated GPU time per frame for the measured process
 - **Video memory in use against the adapter's capacity**
 - GPU fan speed in RPM, read from the same driver block as the temperature
 - CPU and GPU temperature. Every reading is labelled by the chip it came from,
@@ -162,8 +162,8 @@ against the fallback:
 temps: cpu from ACPI zone '\_tz.tz00' via pdh, 27.9 C
 ```
 
-Temperature is never guessed. If no source answers, the row shows a dash and the
-toggle is greyed out rather than displaying a number Kestrel cannot stand behind.
+If no source answers, the row shows a dash and the sensor name is dimmed.
+You can still configure the row before connecting a supported device.
 
 ### Battery
 
@@ -186,9 +186,15 @@ toggle is greyed out rather than displaying a number Kestrel cannot stand behind
   you always know it is running. The overlay does not have to be visible
 - The measured process, overlay monitor and per-game profile stay pinned for
   the entire run, even if you alt-tab while recording
-- Summary per run: average, 1% low, 0.1% low, median and worst frame, stutter
-  count, average package power, **energy spent in watt-hours**, and the battery
-  life that load implies
+- In **Recordings**, choose **Manual**, **30 s**, **60 s** or **120 s** before
+  recording. The hotkey uses this duration and can also stop a run early.
+- Filter saved runs by game. When two or more runs are listed, choose **Compare runs**
+  and select **A** and **B** beside different runs. The last column shows B minus A.
+  Check the duration warning before comparing totals. Dashes indicate missing or insufficient samples.
+- Compare average FPS, 1% and 0.1% lows, stutters per minute, CPU package watts,
+  CPU energy in Wh and frames per CPU Wh. Battery draw measures the whole
+  device during discharge. A run's details also include median and worst
+  frame intervals and projected battery life when available.
 - One CSV row per frame in `%APPDATA%\Kestrel\captures\`, plus an `index.csv`
   of every run, both readable by Excel or a script
 - Capture finalization runs in the background. A run stops automatically at
@@ -217,7 +223,8 @@ toggle is greyed out rather than displaying a number Kestrel cannot stand behind
 - Start with Windows, optionally elevated through a scheduled task so that no UAC
   prompt appears on every login
 - Per-monitor DPI aware
-- Light and dark themes with a selectable accent colour
+- Monochrome light and dark themes. Existing themes retain their light or
+  dark setting. The old accent colour no longer affects the UI.
 - Minimise to tray
 
 ---
@@ -246,37 +253,53 @@ Task Scheduler entry or `Run` registry value.
 
 ### Showing the overlay
 
-Open the Settings tab and enable the on-screen display, or press `Ctrl+Alt+H` at
-any time, including from inside a game.
+**Overview** shows CPU, GPU and RAM usage and links to the editor and recordings.
+On a laptop, battery details appear below. Narrow windows move the navigation
+from the side to the top.
+
+1. Open **Overlay** and choose **FPS only**, **Minimal**, **Gaming** or **Everything**.
+2. If the preview is too small, click **Enlarge**. Use **Choose metrics** to
+   adjust the layout or **My presets** to save it. **Esc** returns to the editor.
+3. Turn on **Show overlay** at the top of any page. Press `Ctrl+Alt+H` to
+   toggle it in a game.
 
 ### Enabling frame metrics
 
-Real-time ETW tracing requires administrator rights. Without them the frame rows
-show dashes and the log explains why.
+Real-time ETW tracing requires administrator rights. **About** shows the frame
+source, target process and whether Kestrel needs elevation, cannot start the
+trace or is waiting for frames. The live lows use a 20-second window. Each
+saved run uses the full recording.
 
-Open Settings and turn on **Run as administrator**. This registers a Windows
+Open **Settings > Behavior** and turn on **Run as administrator**. This registers a Windows
 scheduled task that starts Kestrel at logon with elevated rights. You will see one
 UAC prompt when the task is created and none afterwards, including when you start
 Kestrel manually, because it relaunches itself through that task.
 
 ### Configuration
 
-Everything is toggled from the Settings and Appearance tabs. The resulting
+Choose the language, theme, position, size and refresh interval in **Settings**. The resulting
 `%APPDATA%\Kestrel\settings.ini` is plain `key=value` text and can be edited by
 hand while Kestrel is closed. Profile section names are encoded so arbitrary
 executable names cannot alter the INI structure. Deleting the file resets
 everything.
 
-The interface is English by default. To use another language, add
-`ui.language=zh` to `settings.ini` while Kestrel is closed. Kestrel looks for
-`<code>.lang` next to `kestrel.exe`, then in `%APPDATA%\Kestrel`. The release ZIP
-and MSIX include `zh.lang`; if you installed only `kestrel.exe`, copy
-[`lang/zh.lang`](lang/zh.lang) to either location. Overlay metric labels stay in
-English to keep the panel's fixed-width columns aligned.
+Choose **Use Windows language**, **English**, **Russian** or **Simplified Chinese** at
+first launch or under **Settings**. The interface changes immediately.
+All three translations ship inside the EXE. An existing INI keeps its language
+and defaults to English when the key is absent. The compact HUD keeps familiar
+abbreviations and units.
 
-Use **Save profile for foreground app** to store the current presentation for
-one executable. Kestrel applies that profile when the executable becomes the
-measurement target.
+The values for `ui.language` are `auto`, `en`, `ru` and `zh`. To override
+Russian or Chinese strings, put `ru.lang` or `zh.lang` in `%APPDATA%\Kestrel`.
+Kestrel ignores the old ZIP's loose Chinese file beside the EXE. For another
+language, translate [the template](lang/example.lang), set `ui.language` to
+its code, and put `<code>.lang` beside the EXE or in the data directory.
+
+Open **Overlay > Profiles** to see the current editing scope. Focus a game
+and return to Kestrel to create a profile for its executable. Select a saved
+layout or global settings, then copy it to the game. Resetting a profile
+restores inheritance. Language, startup behaviour and recording duration
+stay global. The measured game and its profile stay pinned during a capture.
 
 Settings can also be backed up in a bounded JSON format. Close the running
 instance before importing:
@@ -303,7 +326,7 @@ Kestrel writes a diagnostic log to `%APPDATA%\Kestrel\kestrel.log`, truncated on
 every start. It is the first place to look.
 
 **No frame rate, frame interval or GPU milliseconds.** The log will say
-`etw: not elevated`. Enable **Run as administrator** in Settings.
+`etw: not elevated`. Enable **Run as administrator** in **Settings > Behavior**.
 
 **Frame metrics work in some games but not others.** Kestrel recognises the
 common present events of DXGI, D3D9 and the DirectX graphics kernel. If a game
@@ -336,8 +359,8 @@ most desktop firmware exposes. Start MSI Afterburner and the row switches to the
 real package temperature by itself. The background is in
 [Temperatures](#temperatures).
 
-**The temperature toggle is greyed out.** No source answered at all: no thermal
-zone for the CPU, or a driver that reports no sensor for the GPU. The log says
+**The temperature label is dimmed.** Windows may have no thermal zone for
+the CPU, or the driver may report no sensor for the GPU. The log says
 which. Integrated graphics commonly have no GPU sensor.
 
 **GPU temperature is missing on a laptop with two GPUs.** Kestrel polls adapters
@@ -384,6 +407,7 @@ To build and run the regression tests with CMake:
 cmake -S . -B build -G "MinGW Makefiles" -DKESTREL_BUILD_TESTS=ON
 cmake --build build
 ctest --test-dir build --output-on-failure
+python tools/check_languages.py
 ```
 
 ### Regenerating the logo
@@ -403,6 +427,7 @@ plus the PNG and SVG variants used by this document.
 | --- | --- |
 | `src/`, `include/` | Application source |
 | `assets/` | Logo and icon, generated by `tools/make_logo.py` |
+| `third_party/areole/` | Pinned Areole sources and MIT licence |
 | `tools/` | Helper scripts |
 | `app.rc`, `app.manifest` | Icon, version block, DPI awareness declaration |
 | `.github/workflows/` | Continuous integration and release automation |
@@ -412,7 +437,8 @@ Key modules:
 | File | Responsibility |
 | --- | --- |
 | `etw_bi.*` | ETW session, present-event tracking, per-process frame timing |
-| `overlay_bi.*` | Layered-window overlay and Direct2D rendering |
+| `canvas_bi.*` | Areole rasterization, font fallback, clipping and DPI scaling |
+| `overlay_bi.*` | Shared preview and layered-window overlay renderer |
 | `hud_bi.*` | Overlay data model, series history, layout |
 | `resource_usage_bi.*` | Shared PDH query for CPU, GPU, power and memory |
 | `gpu_sensor_bi.*` | GPU temperature via the WDDM adapter block, NVML fallback |
@@ -427,8 +453,8 @@ Key modules:
 
 Ordered roughly by priority. Suggestions are welcome, open an issue.
 
-- **Exclusive fullscreen support.** Requires an injected overlay, the approach
-  RivaTuner Statistics Server takes.
+- **Overlay performance.** Measure additional GPUs, mixed-DPI displays and
+  power profiles in borderless games.
 - **Wider frame-source coverage.** Recognise more present events so that OpenGL
   and Vulkan titles work without manual configuration.
 - **Multi-GPU awareness.** Report each adapter separately instead of summing.

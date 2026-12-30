@@ -69,6 +69,14 @@ namespace
                key.find('=') == std::string::npos;
     }
 
+    bool presentationKey(std::string_view key)
+    {
+        return key.starts_with("metric.") || key.starts_with("hud.") ||
+               key.starts_with("gpu.") || key.starts_with("cpu.") ||
+               key.starts_with("ram.") || key.starts_with("mem.") ||
+               (key.starts_with("battery.") && !key.starts_with("battery.history"));
+    }
+
     bool isIniSafeProfile(const std::string &profile)
     {
         return !profile.empty() &&
@@ -579,7 +587,7 @@ Result<void> settings_bi::save() const
 
 std::string settings_bi::getValue(const char *key) const
 {
-    if (!activeProfile.empty())
+    if (!activeProfile.empty() && presentationKey(key))
     {
         std::map<std::string, std::map<std::string, std::string>>::const_iterator pit = profiles.find(activeProfile);
         if (pit != profiles.end())
@@ -609,7 +617,7 @@ bool settings_bi::hasProfile(const std::string &exe) const
 bool settings_bi::saveProfile(const std::string &exe, resource_usage_bi *ru,
                               overlay_bi *ov, draw_batteryinfo_bi *draw, batteryinfo_bi *bi)
 {
-    if (exe.empty())
+    if (!isIniSafeProfile(exe))
         return false;
 
     std::map<std::string, std::string> overrides;
@@ -620,17 +628,33 @@ bool settings_bi::saveProfile(const std::string &exe, resource_usage_bi *ru,
     for (std::map<std::string, std::string>::const_iterator it = collector.values.begin();
          it != collector.values.end(); ++it)
     {
+        if (!presentationKey(it->first))
+            continue;
         std::map<std::string, std::string>::const_iterator gv = values.find(it->first);
         if (gv == values.end() || gv->second != it->second)
             overrides[it->first] = it->second;
     }
 
-    if (overrides.empty())
-        profiles.erase(exe);
-    else
-        profiles[exe] = overrides;
+    // Keep even a fully inherited profile editable across INI and JSON reloads.
+    overrides["profile.enabled"] = "1";
+    profiles[exe] = overrides;
 
     log_bi::write("settings: saved profile '%s' (%zu overrides)", exe.c_str(), overrides.size());
+    return true;
+}
+
+bool settings_bi::copyProfile(const std::string &destination)
+{
+    if (!isIniSafeProfile(destination) || destination == activeProfile)
+        return false;
+    auto from = profiles.find(activeProfile);
+    auto &to = profiles[destination];
+    to.clear();
+    if (from != profiles.end())
+        for (const auto &[key, value] : from->second)
+            if (presentationKey(key))
+                to[key] = value;
+    to["profile.enabled"] = "1";
     return true;
 }
 
@@ -798,6 +822,8 @@ void settings_bi::applyTo(resource_usage_bi *ru, overlay_bi *ov,
         {
             std::string base = std::string("metric.") + METRIC_KEYS[i];
             ov->hud.metrics[i].show = getBool((base + ".show").c_str(), ov->hud.metrics[i].show);
+            ov->hud.metrics[i].showLabel = getBool((base + ".label").c_str(), true);
+            ov->hud.metrics[i].showRange = getBool((base + ".range").c_str(), true);
             ov->hud.metrics[i].graphed = getBool((base + ".graph").c_str(), ov->hud.metrics[i].graphed);
         }
 
@@ -824,7 +850,7 @@ void settings_bi::applyTo(resource_usage_bi *ru, overlay_bi *ov,
     if (draw)
     {
         int loadedTheme = getInt("ui.theme", -1);
-        if (loadedTheme >= 0 && loadedTheme < draw_batteryinfo_bi::THEME_COUNT)
+        if (loadedTheme >= 0)
             draw->setTheme(loadedTheme);
         else
             draw->setNightMode(getBool("ui.nightMode", draw->getNightMode()));
@@ -833,14 +859,6 @@ void settings_bi::applyTo(resource_usage_bi *ru, overlay_bi *ov,
         draw->userPreset[0] = getString("ui.userpreset1", draw->userPreset[0]);
         draw->userPreset[1] = getString("ui.userpreset2", draw->userPreset[1]);
         draw->userPreset[2] = getString("ui.userpreset3", draw->userPreset[2]);
-
-        const D2D1_COLOR_F &cur = draw->getAccentColor();
-        D2D1_COLOR_F accent;
-        accent.r = std::clamp(getFloat("ui.accent.r", cur.r), 0.0f, 1.0f);
-        accent.g = std::clamp(getFloat("ui.accent.g", cur.g), 0.0f, 1.0f);
-        accent.b = std::clamp(getFloat("ui.accent.b", cur.b), 0.0f, 1.0f);
-        accent.a = 1.0f;
-        draw->setAccentColor(accent);
     }
 }
 
@@ -850,20 +868,20 @@ void settings_bi::collectFrom(const resource_usage_bi *ru, const overlay_bi *ov,
     settings_bi collector;
     collector.collectStateFrom(ru, ov, draw, bi);
 
-    const std::map<std::string, std::string> *overrides = NULL;
-    if (!activeProfile.empty())
+    for (const auto &[key, value] : collector.values)
     {
-        std::map<std::string, std::map<std::string, std::string>>::const_iterator it =
-            profiles.find(activeProfile);
-        if (it != profiles.end())
-            overrides = &it->second;
-    }
-
-    for (std::map<std::string, std::string>::const_iterator it = collector.values.begin();
-         it != collector.values.end(); ++it)
-    {
-        if (!overrides || overrides->find(it->first) == overrides->end())
-            values[it->first] = it->second;
+        if (activeProfile.empty() || !presentationKey(key))
+        {
+            values[key] = value;
+            continue;
+        }
+        auto &overrides = profiles[activeProfile];
+        auto global = values.find(key);
+        if (global != values.end() && global->second == value)
+            overrides.erase(key);
+        else
+            overrides[key] = value;
+        overrides["profile.enabled"] = "1";
     }
 }
 
@@ -928,6 +946,8 @@ void settings_bi::collectStateFrom(const resource_usage_bi *ru, const overlay_bi
         {
             std::string base = std::string("metric.") + METRIC_KEYS[i];
             setBool((base + ".show").c_str(), ov->hud.metrics[i].show);
+            setBool((base + ".label").c_str(), ov->hud.metrics[i].showLabel);
+            setBool((base + ".range").c_str(), ov->hud.metrics[i].showRange);
             setBool((base + ".graph").c_str(), ov->hud.metrics[i].graphed);
         }
 
@@ -955,12 +975,6 @@ void settings_bi::collectStateFrom(const resource_usage_bi *ru, const overlay_bi
     {
         setInt("ui.theme", draw->getTheme());
         setInt("ui.settingsGroup", draw->getSettingsGroup());
-
-        const D2D1_COLOR_F &accent = draw->getAccentColor();
-        setFloat("ui.accent.r", accent.r);
-        setFloat("ui.accent.g", accent.g);
-        setFloat("ui.accent.b", accent.b);
-
         setString("ui.userpreset1", draw->userPreset[0]);
         setString("ui.userpreset2", draw->userPreset[1]);
         setString("ui.userpreset3", draw->userPreset[2]);

@@ -10,13 +10,14 @@
 // kestrel.exe or in the data dir, and set ui.language=<code>.
 namespace i18n_bi
 {
-    // Loads <lang>.lang. "en" or a missing file => inline English is used.
-    void load(const std::string &lang);
+    // "auto" follows Windows. Built-in packs travel with the executable.
+    void load(const std::string &lang, bool allowExternal = true);
 
     const std::string &language();
+    const wchar_t *name(const std::string &code);
 
     // Translation for key, or fallback if the active language lacks it. The
-    // returned pointer is stable until the next load() (called once at startup).
+    // returned pointer is stable until the next load().
     const wchar_t *tr(const char *key, const wchar_t *fallback);
 
     // tr() for strings that go on to a printf-style formatter. Language files are
