@@ -7,8 +7,12 @@
 #include "app_identity_bi.h"
 #include "settings_bi.h"
 #include "i18n_bi.h"
+#include "language_picker_bi.h"
 
 #include <commctrl.h>
+#include <commdlg.h>
+#include <filesystem>
+#include <fstream>
 #include <cstring>
 #include <cmath>
 #include <cwchar>
@@ -483,6 +487,17 @@ LRESULT CALLBACK win_bi::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
 
     switch (msg)
     {
+    case overlay_bi::positionSaved:
+        pThis->SaveSettings();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        break;
+    case WM_CAPTURECHANGED:
+        if (pThis->draw_bibi_bi && pThis->draw_bibi_bi->isMetricDragging())
+        {
+            pThis->draw_bibi_bi->endMetricDrag(nullptr);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        break;
     case WM_COMMAND:
         pThis->OnCommand(wParam);
         break;
@@ -634,6 +649,7 @@ void win_bi::OnPaint(HWND hwnd)
                 ov_bi->DestroyOverlayWindow();
         }
 
+        if (!buffer.blendTransition()) KillTimer(hwnd, 4);
         buffer.present(dc);
     }
     EndPaint(hwnd, &ps);
@@ -860,7 +876,8 @@ void win_bi::OnCreate(HWND hwnd)
     SetTimer(hwnd, 1, 1000, NULL);
     SetTimer(hwnd, 2, 10000, NULL);
 
-    SetTimer(hwnd, 3, (UINT)(ov_bi ? ov_bi->refreshMs : HUD_SAMPLE_INTERVAL_MS), NULL);
+    refreshTimerMs = ov_bi ? ov_bi->refreshMs : HUD_SAMPLE_INTERVAL_MS;
+    SetTimer(hwnd, 3, (UINT)refreshTimerMs, NULL);
 
     hotkeys.registerAll(hwnd);
 
@@ -1381,7 +1398,9 @@ void win_bi::OnKeyDown(WPARAM wParam)
 {
     if (wParam != VK_ESCAPE)
         return;
-    if (draw_bibi_bi->backToOverlay())
+    if (ov_bi && ov_bi->editingPosition())
+        ov_bi->editPosition(false);
+    else if (draw_bibi_bi->backToOverlay())
         InvalidateRect(hwnd, nullptr, FALSE);
     else if (ru_bi->exit_on_key_esc)
         SendMessage(hwnd, WM_CLOSE, 0, 0);
@@ -1413,6 +1432,12 @@ void win_bi::OnMouseMove([[maybe_unused]] WPARAM wParam, LPARAM lParam)
         return;
 
     pt = ClientToDip(lParam);
+    if (draw_bibi_bi->isMetricDragging())
+    {
+        draw_bibi_bi->updateMetricDrag(pt);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return;
+    }
 
     if (draw_bibi_bi->isScrollDragging())
     {
@@ -1482,6 +1507,18 @@ void win_bi::OnMouseWheel(WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 
 void win_bi::OnLeftButtonUp([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
+    if (draw_bibi_bi->isMetricDragging())
+    {
+        draw_bibi_bi->updateMetricDrag(ClientToDip(lParam));
+        if (draw_bibi_bi->endMetricDrag(ov_bi.get()))
+        {
+            SaveSettings();
+            UpdateOverlayHud();
+        }
+        ReleaseCapture();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return;
+    }
     if (draw_bibi_bi->isScrollDragging())
     {
         draw_bibi_bi->endScrollDrag();
@@ -1502,6 +1539,12 @@ void win_bi::OnLeftButtonDown([[maybe_unused]] WPARAM wParam, LPARAM lParam)
 {
     POINT click = ClientToDip(lParam);
 
+    if (draw_bibi_bi->beginMetricDrag(click))
+    {
+        SetCapture(hwnd);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return;
+    }
     if (draw_bibi_bi->beginScrollDrag(click))
     {
         if (draw_bibi_bi->isScrollDragging())
@@ -1526,6 +1569,11 @@ void win_bi::OnLeftButtonDown([[maybe_unused]] WPARAM wParam, LPARAM lParam)
     if (!result.handled)
         return;
 
+    if (result.action == draw_batteryinfo_bi::ACT_NONE && buffer.startTransition())
+        SetTimer(hwnd, 4, 16, nullptr);
+    if (ov_bi->editingPosition() && result.action != draw_batteryinfo_bi::ACT_POSITION)
+        ov_bi->editPosition(false);
+
     if (result.toggledAdmin)
         ru_bi->toggleStartAsAdmin();
     else if (result.toggledAutostart)
@@ -1534,7 +1582,8 @@ void win_bi::OnLeftButtonDown([[maybe_unused]] WPARAM wParam, LPARAM lParam)
     if (result.refreshChanged)
     {
         KillTimer(hwnd, 3);
-        SetTimer(hwnd, 3, (UINT)ov_bi->refreshMs, NULL);
+        refreshTimerMs = ov_bi->refreshMs;
+        SetTimer(hwnd, 3, (UINT)refreshTimerMs, NULL);
         log_bi::write("overlay refresh set to %d ms", ov_bi->refreshMs);
     }
 
@@ -1552,28 +1601,86 @@ void win_bi::RunAction(int action)
 {
     switch (action)
     {
+    case draw_batteryinfo_bi::ACT_POSITION:
+        if (!ov_bi->show_on_screen_display)
+            ToggleOverlay();
+        ov_bi->editPosition(!ov_bi->editingPosition());
+        if (ov_bi->editingPosition())
+        {
+            ov_bi->overlayAutoHidden = false;
+            ShowWindow(ov_bi->g_hwnd, SW_SHOWNOACTIVATE);
+        }
+        break;
+    case draw_batteryinfo_bi::ACT_COLOR:
+    {
+        int id = draw_bibi_bi->colorTarget;
+        if (id < 0 || id >= HUD_M_COUNT) break;
+        auto style = ov_bi->style();
+        static COLORREF custom[16]{};
+        CHOOSECOLORW dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = hwnd;
+        dialog.lpCustColors = custom;
+        int color = style.colors[id] < 0 ? 0xffffff : style.colors[id];
+        dialog.rgbResult = RGB(color >> 16, color >> 8, color);
+        dialog.Flags = CC_FULLOPEN | CC_RGBINIT;
+        if (ChooseColorW(&dialog))
+        {
+            color = dialog.rgbResult;
+            style.colors[id] = RGB(color >> 16, color >> 8, color);
+            ov_bi->setStyle(style);
+            SaveSettings();
+        }
+        break;
+    }
+    case draw_batteryinfo_bi::ACT_IMPORT:
+    case draw_batteryinfo_bi::ACT_EXPORT:
+    {
+        bool importing = action == draw_batteryinfo_bi::ACT_IMPORT;
+        wchar_t path[4096]{};
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = hwnd;
+        dialog.lpstrFilter = L"Kestrel (*.kestrel)\0*.kestrel\0";
+        dialog.lpstrDefExt = L"kestrel";
+        dialog.lpstrFile = path;
+        dialog.nMaxFile = (DWORD)std::size(path);
+        dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST |
+                       (importing ? OFN_FILEMUSTEXIST : OFN_OVERWRITEPROMPT);
+        if (!(importing ? GetOpenFileNameW(&dialog) : GetSaveFileNameW(&dialog))) break;
+        bool ok = false;
+        if (importing)
+        {
+            std::ifstream input(std::filesystem::path(path), std::ios::binary);
+            char data[4097];
+            input.read(data, sizeof(data));
+            if (input.eof() && !input.bad() && input.gcount() > 0)
+                ok = draw_bibi_bi->applyLayout(std::string(data, (size_t)input.gcount()),
+                                               ov_bi.get(), ru_bi.get(), bi_bi.get());
+            if (ok)
+            {
+                draw_bibi_bi->backToOverlay();
+                SaveSettings();
+            }
+        }
+        else
+        {
+            std::ofstream output(std::filesystem::path(path), std::ios::binary);
+            output << draw_bibi_bi->captureLayout(ov_bi.get(), ru_bi.get(), bi_bi.get());
+            output.close();
+            ok = output.good();
+        }
+        if (!ok)
+            MessageBoxW(hwnd, i18n_bi::tr("editor.error", L"Could not read or write the preset."),
+                        L"Kestrel", MB_OK | MB_ICONWARNING);
+        break;
+    }
     case draw_batteryinfo_bi::ACT_LANGUAGE:
     {
-        const char *codes[] = {"auto", "en", "ru", "zh"};
-        TASKDIALOG_BUTTON choices[4]{};
-        TASKDIALOGCONFIG cfg{};
-        cfg.cbSize = sizeof(cfg);
-        cfg.hwndParent = hwnd;
-        cfg.dwFlags = TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
-        cfg.pszWindowTitle = L"Kestrel";
-        cfg.pszMainInstruction = i18n_bi::tr("language.title", L"Interface language");
-        for (int i = 0; i < 4; ++i)
+        auto code = chooseLanguage(hwnd, draw_bibi_bi->getTheme() == draw_batteryinfo_bi::THEME_DARK);
+        if (!code.empty())
         {
-            choices[i] = {100 + i, i18n_bi::name(codes[i])};
-            if (i18n_bi::language() == codes[i])
-                cfg.nDefaultButton = choices[i].nButtonID;
-        }
-        cfg.cButtons = 4;
-        cfg.pButtons = choices;
-        int choice = 0;
-        if (SUCCEEDED(TaskDialogIndirect(&cfg, &choice, nullptr, nullptr)) && choice >= 100 && choice < 104)
-        {
-            i18n_bi::load(codes[choice - 100]);
+            i18n_bi::load(code);
             SaveSettings();
             UpdateTrayTooltip();
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -1787,6 +1894,10 @@ void win_bi::OnTimer(WPARAM wParam)
 
     switch (wParam)
     {
+    case 4:
+        if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) KillTimer(hwnd, 4);
+        else InvalidateRect(hwnd, nullptr, FALSE);
+        break;
     case 1:
     {
         // 1.4.4 taught TaggedIoctl to re-acquire the tag, but the timer still
@@ -1819,21 +1930,21 @@ void win_bi::OnTimer(WPARAM wParam)
 
         UpdateTrayTooltip();
 
-        if (IsWindowVisible(hwnd))
+        if (IsWindowVisible(hwnd) && !IsIconic(hwnd))
             InvalidateRect(hwnd, NULL, true);
         break;
     }
 
     case 2:
         bi_bi->QueryBatteryRemaining();
-        if (IsWindowVisible(hwnd))
+        if (IsWindowVisible(hwnd) && !IsIconic(hwnd))
             InvalidateRect(hwnd, NULL, true);
         break;
 
     case 3:
         if (ov_bi)
         {
-            if (ov_bi->autoHideOverlay)
+            if (ov_bi->autoHideOverlay && !ov_bi->editingPosition())
             {
                 HWND fg = GetForegroundWindow();
                 bool gameRunning = false;
@@ -1903,7 +2014,33 @@ void win_bi::OnTimer(WPARAM wParam)
                             draw_bibi_bi->selectedTab == draw_batteryinfo_bi::ABOUT_ME);
             bool visible = ov_bi->show_on_screen_display && !ov_bi->overlayAutoHidden;
             bool needed = switched || preview || visible || captureMgr.active();
-            ru_bi->setSamplerInterval(needed ? 250 : 1000);
+            const auto &hud = ov_bi->hud;
+            const auto &cpu = ru_bi->cpuInfo;
+            const auto &gpu = ru_bi->gpuInfo;
+            const auto &ram = ru_bi->ramInfo;
+            unsigned sensors = 0;
+            if (cpu.show_UsagePercent || cpu.show_CoreUsagePercents) sensors |= sampling_bi::cpu;
+            if (gpu.show_gpuLoad || hud.metrics[HUD_M_GPUMS].show || hud.showBottleneck)
+                sensors |= sampling_bi::gpu;
+            if (cpu.show_packagePower || gpu.show_gpuPower || hud.showEfficiency) sensors |= sampling_bi::power;
+            if (gpu.show_vram || gpu.show_adapters) sensors |= sampling_bi::vram;
+            if (cpu.show_cpuTemp || gpu.show_gpuTemp || gpu.show_gpuFan) sensors |= sampling_bi::thermal;
+            if (ram.show_dwMemoryLoad || ram.show_ullTotalPhys || ram.show_ullAvailPhys ||
+                ram.show_ullTotalPageFile || ram.show_ullAvailPageFile || ram.show_ullTotalVirtual ||
+                ram.show_ullAvailVirtual || ram.show_ullAvailExtendedVirtual) sensors |= sampling_bi::ram;
+            if (hud.showNetwork) sensors |= sampling_bi::network;
+            if (hud.showDisk) sensors |= sampling_bi::disk;
+            bool overview = IsWindowVisible(hwnd) && !IsIconic(hwnd) &&
+                            draw_bibi_bi->selectedTab == draw_batteryinfo_bi::BATTERY_INFO;
+            auto plan = sampling_bi::schedule(sensors, ov_bi->refreshMs, visible, preview, overview,
+                preview && draw_bibi_bi->selectedTab == draw_batteryinfo_bi::ABOUT_ME, captureMgr.active());
+            ru_bi->setSensors(plan.sensors);
+            ru_bi->setSamplerInterval(plan.sampleMs);
+            if (refreshTimerMs != plan.refreshMs)
+            {
+                refreshTimerMs = plan.refreshMs;
+                SetTimer(hwnd, 3, refreshTimerMs, nullptr);
+            }
             if (needed)
                 UpdateOverlayHud();
             else if (etwTrace)
@@ -1951,7 +2088,10 @@ void win_bi::SelectProfile(const std::string &name)
     settings.applyTo(ru_bi.get(), ov_bi.get(), draw_bibi_bi.get(), bi_bi.get());
     draw_bibi_bi->profileChanged(name, currentProfileExe);
     if (oldRate != ov_bi->refreshMs)
-        SetTimer(hwnd, 3, ov_bi->refreshMs, nullptr);
+    {
+        refreshTimerMs = ov_bi->refreshMs;
+        SetTimer(hwnd, 3, refreshTimerMs, nullptr);
+    }
     ov_bi->updateClickThrough();
     if (!ov_bi->show_on_screen_display)
         ov_bi->DestroyOverlayWindow();
@@ -2149,6 +2289,7 @@ void win_bi::OnDestroy()
 
     destroyed = true;
 
+    KillTimer(hwnd, 4);
     KillTimer(hwnd, 1);
     KillTimer(hwnd, 2);
     KillTimer(hwnd, 3);

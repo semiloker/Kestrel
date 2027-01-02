@@ -1,12 +1,12 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: semiloker.Kestrel
-PackageVersion: 1.7.0
+PackageVersion: 1.7.1
 InstallerType: portable
 Commands:
   - kestrel
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/semiloker/Kestrel/releases/download/v1.7.0/kestrel.exe
+    InstallerUrl: https://github.com/semiloker/Kestrel/releases/download/v1.7.1/kestrel.exe
     # Fill in after the release asset is uploaded:
     #   sha256sum kestrel.exe   (or)   Get-FileHash kestrel.exe -Algorithm SHA256
     InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000

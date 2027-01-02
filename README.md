@@ -73,7 +73,8 @@ alongside Kestrel.
 - The window and the per-pixel alpha overlay use [Areole](https://github.com/semiloker/areole).
   Try the black or white theme under **Settings**.
 - Stays above composited fullscreen and borderless windowed games
-- Any of the four screen corners, adjustable margin
+- Use a corner and margin, or drag the overlay to a custom position.
+  Relative positions adapt to the available space on the game monitor.
 - Rolling graphs cover 24 seconds at every refresh interval. Missing samples
   leave gaps. Each group shares a scale and a unit.
 - Choose **FPS only** for a compact number. Open **Overlay > Choose metrics**
@@ -257,7 +258,8 @@ Task Scheduler entry or `Run` registry value.
 On a laptop, battery details appear below. Narrow windows move the navigation
 from the side to the top.
 
-1. Open **Overlay** and choose **FPS only**, **Minimal**, **Gaming** or **Everything**.
+1. Open **Overlay** and choose **FPS only**, **Minimal**, **Gaming**, **Everything**,
+   **Esports**, **Laptop**, **Benchmark** or **Streamer**.
 2. If the preview is too small, click **Enlarge**. Use **Choose metrics** to
    adjust the layout or **My presets** to save it. **Esc** returns to the editor.
 3. Turn on **Show overlay** at the top of any page. Press `Ctrl+Alt+H` to
@@ -283,17 +285,31 @@ hand while Kestrel is closed. Profile section names are encoded so arbitrary
 executable names cannot alter the INI structure. Deleting the file resets
 everything.
 
-Choose **Use Windows language**, **English**, **Russian** or **Simplified Chinese** at
-first launch or under **Settings**. The interface changes immediately.
-All three translations ship inside the EXE. An existing INI keeps its language
-and defaults to English when the key is absent. The compact HUD keeps familiar
-abbreviations and units.
+Choose **Use Windows language** or search by name or language code at
+first launch or under **Settings**. The interface switches immediately.
+The portable EXE includes English, Ukrainian, Polish, German, Spanish,
+Brazilian Portuguese, French, Turkish, Italian, Japanese, Korean, Russian
+and Simplified Chinese. The compact HUD keeps the same units and abbreviations.
+See the [translation guide](lang/README.md) for language codes, overrides
+and adding a pack.
 
-The values for `ui.language` are `auto`, `en`, `ru` and `zh`. To override
-Russian or Chinese strings, put `ru.lang` or `zh.lang` in `%APPDATA%\Kestrel`.
-Kestrel ignores the old ZIP's loose Chinese file beside the EXE. For another
-language, translate [the template](lang/example.lang), set `ui.language` to
-its code, and put `<code>.lang` beside the EXE or in the data directory.
+### Overlay Editor 2.0
+
+Open **Overlay > Style and order**. Drag a metric row onto another row.
+Each shared graph follows the last visible metric with that unit. Choose a
+color swatch to customize a trace, and enable its graph under **Choose metrics**.
+Change font size and spacing independently of the overall overlay scale.
+
+Select **Move overlay**, drag the on-screen panel and release to save.
+This turns the overlay on and temporarily allows mouse input. **Esc** in
+Kestrel or a right-click on the panel ends positioning. Choose a corner in
+**Settings** to remove the custom position.
+
+Under **Overlay > My presets**, export the current layout as a `.kestrel`
+file or import one to apply it. Files contain metric switches, graph flags,
+labels, ranges, row order, colors, font size and spacing. They leave other
+preferences, profiles, recordings and display position alone. Save to a
+slot to keep a second layout before importing.
 
 Open **Overlay > Profiles** to see the current editing scope. Focus a game
 and return to Kestrel to create a profile for its executable. Select a saved

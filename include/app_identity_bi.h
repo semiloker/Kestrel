@@ -22,10 +22,10 @@
 #define APP_ISSUES_URL "https://github.com/semiloker/Kestrel/issues"
 #define APP_LICENCE_URL "https://github.com/semiloker/Kestrel/blob/main/LICENSE"
 
-#define APP_VERSION_STRING "1.7.0.0"
+#define APP_VERSION_STRING "1.7.1.0"
 #define APP_VERSION_MAJOR 1
 #define APP_VERSION_MINOR 7
-#define APP_VERSION_PATCH 0
+#define APP_VERSION_PATCH 1
 #define APP_VERSION_BUILD 0
 
 #endif

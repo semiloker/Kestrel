@@ -3,6 +3,7 @@
 
 #include <cwchar>
 #include <string>
+#include <vector>
 
 // Minimal localization (FEAT-08). English strings live inline as the fallback
 // argument to tr(), so "en" needs no file. To translate, drop a UTF-8
@@ -13,6 +14,9 @@ namespace i18n_bi
     // "auto" follows Windows. Built-in packs travel with the executable.
     void load(const std::string &lang, bool allowExternal = true);
 
+    struct choice { std::string code; std::wstring title; };
+    std::vector<choice> available(bool allowExternal = true);
+    std::string matchLocale(std::string tag);
     const std::string &language();
     const wchar_t *name(const std::string &code);
 

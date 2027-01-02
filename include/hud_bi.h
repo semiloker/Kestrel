@@ -178,6 +178,7 @@ public:
     hud_bi();
 
     hud_metric_bi metrics[HUD_M_COUNT];
+    std::vector<int> orderedIds() const;
 
     bool showDevice = true;
     bool showDisplay = true;

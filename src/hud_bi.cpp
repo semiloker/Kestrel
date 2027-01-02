@@ -635,23 +635,30 @@ std::vector<hud_element_bi> hud_bi::buildLayout() const
     return out;
 }
 
+std::vector<int> hud_bi::orderedIds() const
+{
+    if (!metricOrder.empty()) return metricOrder;
+    std::vector<int> ids;
+    ids.reserve(HUD_M_COUNT);
+    for (int group = 0; group < HUD_G_COUNT; ++group)
+        for (int i = 0; i < HUD_M_COUNT; ++i)
+            if (metrics[i].graph == group) ids.push_back(i);
+    for (int i = 0; i < HUD_M_COUNT; ++i)
+        if (metrics[i].graph == HUD_G_NONE) ids.push_back(i);
+    return ids;
+}
+
 void hud_bi::buildLayoutInto(std::vector<hud_element_bi> &out) const
 {
     size_t n = 0;
 
-    auto eachMetric = [&](auto fn) {
-        if (metricOrder.empty())
-        {
-            for (int i = 0; i < HUD_M_COUNT; ++i)
-                fn(i);
-        }
-        else
-        {
-            for (size_t oi = 0; oi < metricOrder.size(); ++oi)
-                if (metricOrder[oi] >= 0 && metricOrder[oi] < HUD_M_COUNT)
-                    fn(metricOrder[oi]);
-        }
-    };
+    // Build the natural order once. A dragged metric may cross graph groups.
+    static const auto natural = hud_bi().orderedIds();
+    const auto &ids = metricOrder.empty() ? natural : metricOrder;
+    int last[HUD_G_COUNT]{};
+    for (int i : ids)
+        if (i >= 0 && i < HUD_M_COUNT && metrics[i].show && metrics[i].graph != HUD_G_NONE)
+            last[metrics[i].graph] = i;
 
     if (capturing)
     {
@@ -677,15 +684,30 @@ void hud_bi::buildLayoutInto(std::vector<hud_element_bi> &out) const
     if (showDisplay)
         pushRow(out, n, scaleLine, refreshLine, HUD_COLOR_WHITE);
 
-    for (int g = 0; g < HUD_G_COUNT; ++g)
+    for (int i : ids)
     {
-        hud_graph_id_bi group = (hud_graph_id_bi)g;
+        if (i < 0 || i >= HUD_M_COUNT) continue;
+        const auto &m = metrics[i];
+        auto group = m.graph;
+        if (i == HUD_M_DISK)
+        {
+            if (showDisk && diskAvailable)
+            {
+                const char *label = metrics[HUD_M_DISK].showLabel ? "DSK:" : "";
+                if (diskTotalGB > 0.0)
+                    pushRow(out, n, fmtLeftNum(label, diskUsedGB, 1, "GB"),
+                            fmtRightTotalPct(diskTotalGB, 1, (diskUsedGB / diskTotalGB) * 100.0),
+                            HUD_COLOR_ORANGE);
+                else
+                    pushRow(out, n, fmtLeftNum(label, diskUsedGB, 1, "GB"),
+                            fmtRight("-", "-"), HUD_COLOR_ORANGE);
+            }
+            continue;
+        }
+        if ((i == HUD_M_NETDOWN || i == HUD_M_NETUP) ? !showNetwork : !m.show)
+            continue;
 
-        eachMetric([&](int i) {
-            const hud_metric_bi &m = metrics[i];
-            if (m.graph != group || !m.show)
-                return;
-
+        {
             pushRow(out, n, formatMetricLeft(m), formatMetricRight(m), m.color);
 
             if (i == HUD_M_FPS && showLows)
@@ -739,9 +761,9 @@ void hud_bi::buildLayoutInto(std::vector<hud_element_bi> &out) const
 
                 pushRow(out, n, left, fmtRightPhrase("frames per W"), HUD_COLOR_ORANGE);
             }
-        });
+        }
 
-        if (graphHasContent(group))
+        if (group != HUD_G_NONE && i == last[group] && graphHasContent(group))
         {
             hud_element_bi &el = nextElement(out, n);
             el.kind = HUD_EL_GRAPH;
@@ -750,20 +772,6 @@ void hud_bi::buildLayoutInto(std::vector<hud_element_bi> &out) const
             el.row.right.clear();
         }
     }
-
-    eachMetric([&](int i) {
-        const hud_metric_bi &m = metrics[i];
-        if (i == HUD_M_NETDOWN || i == HUD_M_NETUP)
-        {
-            if (showNetwork)
-                pushRow(out, n, formatMetricLeft(m), formatMetricRight(m), m.color);
-            return;
-        }
-        if (i == HUD_M_DISK || m.graph != HUD_G_NONE || !m.show)
-            return;
-
-        pushRow(out, n, formatMetricLeft(m), formatMetricRight(m), m.color);
-    });
 
     if (showMem)
     {
@@ -800,18 +808,6 @@ void hud_bi::buildLayoutInto(std::vector<hud_element_bi> &out) const
     {
         pushRow(out, n, fmtLeftNum("CHG:", chargerDeficitW, 1, "W"),
                 fmtRightPhrase("charger short"), HUD_COLOR_RED);
-    }
-
-    if (showDisk && diskAvailable)
-    {
-        const char *label = metrics[HUD_M_DISK].showLabel ? "DSK:" : "";
-        if (diskTotalGB > 0.0)
-            pushRow(out, n, fmtLeftNum(label, diskUsedGB, 1, "GB"),
-                    fmtRightTotalPct(diskTotalGB, 1, (diskUsedGB / diskTotalGB) * 100.0),
-                    HUD_COLOR_ORANGE);
-        else
-            pushRow(out, n, fmtLeftNum(label, diskUsedGB, 1, "GB"),
-                    fmtRight("-", "-"), HUD_COLOR_ORANGE);
     }
 
     for (size_t i = 0; i < extraRows.size(); ++i)

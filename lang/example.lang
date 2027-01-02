@@ -1,9 +1,6 @@
-# Kestrel translation template (FEAT-08).
-#
-# Copy this to "<code>.lang" (e.g. de.lang, es.lang), translate the values,
-# put it next to kestrel.exe or in %APPDATA%\Kestrel, and set ui.language=<code>
-# in settings.ini. UTF-8, one key=value per
-# line, # for comments. Any key you omit falls back to English automatically.
+# Kestrel translation template. See lang/README.md.
+# Copy to a new <code>.lang file and translate the values using UTF-8.
+# Keep format conversions and escaped line breaks in order.
 
 # --- First-run wizard (UX-08) ---
 wizard.title=Kestrel Setup
@@ -368,3 +365,19 @@ compare.done=Done
 
 preview.expand=Enlarge
 preview.title=Overlay preview
+
+language.search=Search languages
+preset.esports=Esports
+preset.laptop=Laptop
+preset.benchmark=Benchmark
+preset.streamer=Streamer
+editor.style=Style and order
+editor.import=Import preset
+editor.export=Export current preset
+editor.font=Font size
+editor.spacing=Row spacing
+editor.move=Move overlay
+editor.reset=Reset style
+editor.grab=Drag the overlay on your desktop. Release to save.
+editor.drag=Drag rows to reorder. Click a swatch to change graph color.
+editor.error=Could not read or write the preset.

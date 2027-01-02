@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(Kestrel
-    VERSION 1.7.0.0
+    VERSION 1.7.1.0
     LANGUAGES CXX C
     DESCRIPTION "Kestrel - Battery, system and frame-time overlay for Windows"
 )
@@ -69,6 +69,7 @@ set(WIN_LIBS
     taskschd
     shlwapi
     user32
+    comdlg32
     comctl32
     winhttp
     bcrypt
@@ -113,6 +114,7 @@ target_precompile_headers(kestrel PRIVATE
 )
 
 # Resource compilation with windres (separate from main build)
+file(GLOB LANG_FILES CONFIGURE_DEPENDS "lang/*.lang")
 find_program(WINDRES windres REQUIRED)
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/app_rc.o
@@ -122,7 +124,7 @@ add_custom_command(
         ${CMAKE_CURRENT_SOURCE_DIR}/${RC_FILE}
         -O coff
         -o ${CMAKE_CURRENT_BINARY_DIR}/app_rc.o
-    DEPENDS ${RC_FILE} ${RC_MANIFEST} ${ICON_FILE} lang/ru.lang lang/zh.lang ${CMAKE_CURRENT_SOURCE_DIR}/include/resource_bi.h ${CMAKE_CURRENT_SOURCE_DIR}/include/app_identity_bi.h
+    DEPENDS ${RC_FILE} ${RC_MANIFEST} ${ICON_FILE} include/languages.def ${LANG_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/include/resource_bi.h ${CMAKE_CURRENT_SOURCE_DIR}/include/app_identity_bi.h
     COMMENT "Compiling resources with windres"
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
 )

@@ -4,7 +4,26 @@ Notable changes per release. Dates are the release tag dates; before 1.5.0 the
 commit messages were the only release notes, so those entries are summaries
 rather than complete lists.
 
-## 1.7.0 - Unreleased
+## 1.7.1 - 2027-01-02
+
+### Added
+
+- Overlay Editor 2.0 with draggable metric rows, on-screen placement, per-trace
+  colors, font sizing, row spacing, live preview and individual preset files.
+- Esports, Laptop, Benchmark and Streamer presets alongside the original four.
+- Ten additional interface languages and a searchable language chooser with
+  Windows language matching and discovery of local translation files.
+
+### Changed
+
+- The background sampler follows visible metrics and pauses unused sources.
+  Recording keeps the full sampler active even when the overlay is hidden.
+- Optimized x64 panel composition and cached text measurements. Brief UI
+  transitions follow the Windows animation setting.
+- Clamp overlay placement to the active monitor and remember relative positions.
+  Older preset slots remain readable.
+
+## 1.7.0 - 2026-12-30
 
 ### Added
 

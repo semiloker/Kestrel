@@ -563,6 +563,7 @@ void resource_usage_bi::samplerLoop()
     sampleNetwork = pubNetwork;
     LeaveCriticalSection(&publishLock);
 
+    unsigned previous = sampling_bi::all;
     for (;;)
     {
         DWORD interval = (DWORD)samplerIntervalMs.load(std::memory_order_acquire);
@@ -572,6 +573,8 @@ void resource_usage_bi::samplerLoop()
         if (WaitForSingleObject(samplerStop, interval) != WAIT_TIMEOUT)
             break;
 
+        unsigned active = sensors.load(std::memory_order_relaxed);
+        if (!active && !previous) continue;
         sampler_config_bi config;
         EnterCriticalSection(&publishLock);
         config = samplerConfig;
@@ -579,27 +582,43 @@ void resource_usage_bi::samplerLoop()
 
         EnterCriticalSection(&sampleLock);
 
-        collectShared();
-        updateCpuInto(sampleCpu, config.showCpuCores);
-        updateCpuPowerInto(sampleCpu, sampleGpu);
-        updateGpuMemoryInto(sampleGpu, sampleAdapters);
-        updateRamInto(sampleRam, config);
+        if (active & (sampling_bi::cpu | sampling_bi::power | sampling_bi::gpu))
+            collectShared();
+        if (active & sampling_bi::cpu) updateCpuInto(sampleCpu, config.showCpuCores);
+        if (active & sampling_bi::power) updateCpuPowerInto(sampleCpu, sampleGpu);
+        else sampleCpu.packagePowerAvailable = sampleGpu.gpuPowerAvailable = false;
+        if (active & sampling_bi::vram) updateGpuMemoryInto(sampleGpu, sampleAdapters);
+        else sampleGpu.vramAvailable = false;
+        if (active & sampling_bi::ram) updateRamInto(sampleRam, config);
 
         DWORD pid = samplerTargetPid.load(std::memory_order_acquire);
-
         double busyMs = 0.0;
-        bool busyOk = updateGpuTimeInto(pid, &busyMs, sampleGpu);
-
-        ULONGLONG slowSampleTick = GetTickCount64();
-        if (lastSlowSampleTick == 0 ||
-            slowSampleTick - lastSlowSampleTick >= 1000)
+        bool busyOk = (active & sampling_bi::gpu) && updateGpuTimeInto(pid, &busyMs, sampleGpu);
+        if (!(active & sampling_bi::gpu) && (previous & sampling_bi::gpu))
         {
-            updateTempsInto(sampleCpu, sampleGpu);
-            updateDiskInto(sampleDisks);
-            updateNetworkInto(sampleNetwork);
+            gpuTimePrev.clear();
+            gpuLastTick = 0;
+            sampleGpu.busyIntervalMs = 0;
+        }
+        if (!(active & sampling_bi::network) && (previous & sampling_bi::network))
+        {
+            netPrev.clear();
+            netPrevTick = 0;
+            sampleNetwork.clear();
+        }
+        if (!(active & sampling_bi::thermal))
+            sampleCpu.cpuTempAvailable = sampleGpu.gpuTempAvailable = sampleGpu.gpuFanAvailable = false;
+
+        constexpr unsigned slow = sampling_bi::thermal | sampling_bi::disk | sampling_bi::network;
+        if ((active & slow) && (!lastSlowSampleTick || (active & ~previous & slow) ||
+            GetTickCount64() - lastSlowSampleTick >= 1000))
+        {
+            if (active & sampling_bi::thermal) updateTempsInto(sampleCpu, sampleGpu);
+            if (active & sampling_bi::disk) updateDiskInto(sampleDisks);
+            if (active & sampling_bi::network) updateNetworkInto(sampleNetwork);
             lastSlowSampleTick = GetTickCount64();
         }
-
+        previous = active;
         LeaveCriticalSection(&sampleLock);
 
         publishSample(sampleCpu, sampleRam, sampleGpu, sampleAdapters, sampleDisks,

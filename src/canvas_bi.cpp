@@ -10,6 +10,7 @@ extern "C"
 #include <array>
 #include <cmath>
 #include <new>
+#include <unordered_map>
 
 namespace
 {
@@ -55,7 +56,7 @@ namespace
 
     struct type_cache
     {
-        mapped_face files[5];
+        mapped_face files[7];
         ar_font_chain chains[3]{};
         ar_glyph_cache cache{};
         ar_glyph_scratch scratch{};
@@ -80,11 +81,14 @@ namespace
                 files[3].open(dir + L"seguisym.ttf");
                 if (!files[4].open(dir + L"msyh.ttc"))
                     files[4].open(dir + L"simsun.ttc");
+                if (!files[5].open(dir + L"YuGothR.ttc"))
+                    files[5].open(dir + L"meiryo.ttc");
+                files[6].open(dir + L"malgun.ttf");
             }
             for (int style = 0; style < 3; ++style)
             {
                 auto &chain = chains[style];
-                for (int index : {style, style == 0 ? 1 : 0, 3, 4})
+                for (int index : {style, style == 0 ? 1 : 0, 3, 4, 5, 6})
                 {
                     if (!files[index].bytes)
                         continue;
@@ -101,12 +105,32 @@ namespace
             scratch.acc_cap = (int)std::size(acc);
         }
 
+        // Per-size cache for recurring captions. Never retain long or unbounded input.
+        std::unordered_map<std::string, int> widths;
+
         int width(const char *s, typeface_bi face, int em)
         {
             auto &chain = chains[(int)face];
             if (!chain.count)
                 return ar_text_width(s, (std::max)(1, em / 9));
-            return (ar_text_measure_chain(s, &chain, em, &cache, &scratch) + 32) / 64;
+            std::string key;
+            if (strlen(s) <= 160)
+            {
+                key.assign(reinterpret_cast<const char *>(&em), sizeof(em));
+                key += (char)face;
+                key += s;
+                auto found = widths.find(key);
+                if (found != widths.end())
+                    return found->second;
+            }
+            int result = (ar_text_measure_chain(s, &chain, em, &cache, &scratch) + 32) / 64;
+            if (!key.empty())
+            {
+                if (widths.size() >= 2048)
+                    widths.clear();
+                widths.emplace(std::move(key), result);
+            }
+            return result;
         }
 
         void draw(ar_surface &target, ar_rect rect, int x, int baseline, const char *s,
@@ -341,6 +365,7 @@ bool window_buffer_bi::resize(HWND hwnd)
     {
         return false;
     }
+    previous.clear();
     w = client.right;
     h = client.bottom;
     return true;
@@ -349,6 +374,38 @@ bool window_buffer_bi::resize(HWND hwnd)
 canvas_bi window_buffer_bi::canvas(float factor)
 {
     return canvas_bi({buffer.data(), w, h, w}, factor);
+}
+
+bool window_buffer_bi::startTransition()
+{
+    BOOL enabled = FALSE;
+    if (buffer.empty() || buffer.size() > 3000000 ||
+        !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0) || !enabled)
+        return false;
+    try { previous = buffer; }
+    catch (const std::bad_alloc &) { return false; }
+    start = GetTickCount64();
+    return true;
+}
+
+bool window_buffer_bi::blendTransition()
+{
+    if (previous.empty()) return false;
+    auto elapsed = GetTickCount64() - start;
+    if (elapsed >= 140)
+    {
+        std::vector<ar_u32>().swap(previous);
+        return false;
+    }
+    unsigned a = (unsigned)((140 - elapsed) * (140 - elapsed) * 256 / (140 * 140));
+    for (size_t i = 0; i < buffer.size(); ++i)
+    {
+        auto mix = [&](unsigned mask) {
+            return (((previous[i] & mask) * a + (buffer[i] & mask) * (256 - a)) >> 8) & mask;
+        };
+        buffer[i] = 0xff000000u | mix(0xff00ff) | mix(0xff00);
+    }
+    return true;
 }
 
 void window_buffer_bi::present(HDC dc) const

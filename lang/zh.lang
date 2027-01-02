@@ -366,3 +366,19 @@ compare.done=完成
 
 preview.expand=放大
 preview.title=悬浮窗预览
+
+language.search=搜索语言
+preset.esports=电竞
+preset.laptop=笔记本
+preset.benchmark=基准测试
+preset.streamer=直播
+editor.style=样式和顺序
+editor.import=导入预设
+editor.export=导出当前预设
+editor.font=字号
+editor.spacing=行距
+editor.move=移动叠加层
+editor.reset=重置样式
+editor.grab=拖动桌面上的叠加层，松开鼠标即可保存。
+editor.drag=拖动行来排序。点击色块可更改图表颜色。
+editor.error=无法读取或写入预设。

@@ -34,11 +34,19 @@ for path in (ROOT / "src").glob("*.cpp"):
             raise SystemExit(f"Inconsistent calls for {key}")
         calls[key] = spec
 
-for code in ("example", "ru", "zh"):
+registry = (ROOT / "include" / "languages.def").read_text(encoding="utf-8")
+packs = re.findall(r'KESTREL_LANG\((\d+), "([^"]+)", L"[^"]+", "lang/\2.lang"\)', registry)
+codes = ["example"] + [code for _, code in packs]
+if len(set(codes)) != len(codes) or len(set(n for n, _ in packs)) != len(packs):
+    raise SystemExit("Duplicate code or resource ID")
+if set(codes) != {p.stem for p in (ROOT / "lang").glob("*.lang")}:
+    raise SystemExit("Check language registry against lang/*.lang")
+
+for code in codes:
     table = read_pack(code)
     if table.keys() != calls.keys():
         raise SystemExit(f"{code}: missing {calls.keys() - table.keys()}, extra {table.keys() - calls.keys()}")
     for key, spec in calls.items():
         if spec is not None and conversions(table[key]) != spec:
             raise SystemExit(f"{code}: incompatible format for {key}")
-print(f"Validated {len(reference)} strings per language.")
+print(f"Validated {len(reference)} strings in each of {len(codes)} languages.")

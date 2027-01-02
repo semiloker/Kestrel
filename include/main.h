@@ -115,6 +115,7 @@ private:
 
     std::unique_ptr<batteryinfo_bi> bi_bi;
     window_buffer_bi buffer;
+    int refreshTimerMs = 0;
     typography_bi typography;
     std::unique_ptr<draw_batteryinfo_bi> draw_bibi_bi;
     std::unique_ptr<overlay_bi> ov_bi;

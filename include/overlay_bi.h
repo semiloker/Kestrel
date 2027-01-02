@@ -11,6 +11,7 @@
 
 #include "hud_bi.h"
 #include "interfaces_bi.h"
+#include "editor_bi.h"
 
 struct hud_layout_bi
 {
@@ -74,6 +75,12 @@ public:
 
     corner_bi corner = CORNER_TOP_RIGHT;
     int margin = 20;
+    int positionX = -1, positionY = -1;
+    static constexpr UINT positionSaved = WM_APP + 171;
+    void editPosition(bool enabled);
+    bool editingPosition() const { return positioning; }
+    void setStyle(const editor_bi::style &next);
+    const editor_bi::style &style() const { return appearance; }
     int refreshMs = HUD_SAMPLE_INTERVAL_MS;
     int overlayAlpha = 255;
 
@@ -104,6 +111,10 @@ private:
     bool ensureSurface(int width, int height);
     void releaseSurface();
 
+    editor_bi::style appearance;
+    HWND owner = nullptr;
+    bool positioning = false, dragging = false;
+    POINT grab{};
     int hudScale = 100;
     int traceRenders = 0;
 

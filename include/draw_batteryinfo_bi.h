@@ -63,6 +63,7 @@ public:
         HIT_MOVEUP,
         HIT_MOVEDOWN,
         HIT_GRAPHHEIGHT,
+        HIT_DRAG, HIT_FONT, HIT_SPACING, HIT_COLOR, HIT_RESETSTYLE,
         HIT_RESETORDER
     };
 
@@ -83,6 +84,7 @@ public:
         ACT_FILTER,
         ACT_LANGUAGE,
         ACT_PROFILES,
+        ACT_POSITION, ACT_IMPORT, ACT_EXPORT, ACT_COLOR,
         ACT_SAVE_PROFILE
     };
 
@@ -231,7 +233,12 @@ public:
     std::string userPreset[3];
 
     std::string captureLayout(overlay_bi *ov, resource_usage_bi *ru, batteryinfo_bi *bi) const;
-    void applyLayout(const std::string &s, overlay_bi *ov, resource_usage_bi *ru,
+    int colorTarget = -1;
+    bool beginMetricDrag(POINT pt);
+    bool isMetricDragging() const { return dragMetric >= 0; }
+    void updateMetricDrag(POINT pt);
+    bool endMetricDrag(overlay_bi *ov);
+    bool applyLayout(const std::string &s, overlay_bi *ov, resource_usage_bi *ru,
                      batteryinfo_bi *bi);
 
     float scrollOffsetY = 0.0f;
@@ -311,7 +318,7 @@ private:
     float drawOverview(typography_bi *type, float left, float right, float y);
     hud_series_bi overview[3];
     float headerHeight = 78;
-    enum editor_page_bi { EDIT_LAYOUT, EDIT_METRICS, EDIT_SLOTS, EDIT_PREVIEW };
+    enum editor_page_bi { EDIT_LAYOUT, EDIT_METRICS, EDIT_SLOTS, EDIT_PREVIEW, EDIT_STYLE };
     editor_page_bi editorPage = EDIT_LAYOUT;
     bool behaviorOpen = false;
 
@@ -340,6 +347,7 @@ private:
     std::string editingProfile, targetExe;
     int expandedMetric = -1;
     int cachedPreset = -1;
+    int dragMetric = -1, dropMetric = -1;
     bool settingsDirty = true;
     mutable std::vector<row_bi> rowScratch;
     mutable std::vector<hud_element_bi> panelScratch;

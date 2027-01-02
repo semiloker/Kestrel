@@ -72,9 +72,12 @@ class window_buffer_bi
 public:
     bool resize(HWND hwnd);
     canvas_bi canvas(float scale);
+    bool startTransition();
+    bool blendTransition();
     void present(HDC dc) const;
 private:
-    std::vector<ar_u32> buffer;
+    ULONGLONG start = 0;
+    std::vector<ar_u32> previous, buffer;
     int w = 0, h = 0;
 };
 

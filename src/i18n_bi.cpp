@@ -4,7 +4,8 @@
 
 #include <windows.h>
 #include <sstream>
-#include "resource_bi.h"
+#include <algorithm>
+#include <cctype>
 #include <map>
 #include <cstdio>
 
@@ -12,6 +13,13 @@ namespace
 {
     std::map<std::string, std::wstring> g_table;
     std::string g_lang = "en";
+
+    struct pack { int id; const char *code; const wchar_t *title; };
+    constexpr pack builtins[] = {
+#define KESTREL_LANG(id, code, title, file) {id, code, title},
+#include "languages.def"
+#undef KESTREL_LANG
+    };
 
     bool validLanguageTag(const std::string &tag)
     {
@@ -119,17 +127,66 @@ namespace
         {
             for (const wchar_t *p = names.c_str(); *p; p += wcslen(p) + 1)
             {
-                std::wstring_view tag(p);
-                if (tag == L"ru" || tag.starts_with(L"ru-"))
-                    return "ru";
-                if (tag == L"zh" || tag == L"zh-CN" || tag == L"zh-SG" || tag.starts_with(L"zh-Hans"))
-                    return "zh";
-                if (tag == L"en" || tag.starts_with(L"en-"))
-                    break;
+                auto code = i18n_bi::matchLocale(paths_bi::wideToUtf8(p));
+                if (!code.empty())
+                    return code;
             }
         }
         return "en";
     }
+}
+
+std::string i18n_bi::matchLocale(std::string tag)
+{
+    std::transform(tag.begin(), tag.end(), tag.begin(), [](unsigned char c) {
+        return c == '_' ? '-' : (char)std::tolower(c);
+    });
+    auto primary = tag.substr(0, tag.find('-'));
+    if (primary == "en") return primary;
+    if (primary == "pt") return "pt-BR";
+    if (primary == "zh" && tag != "zh" && tag != "zh-cn" && tag != "zh-sg" &&
+        tag != "zh-hans" && !tag.starts_with("zh-hans-"))
+        return {};
+    for (const auto &entry : builtins)
+        if (primary == entry.code)
+            return entry.code;
+    return {};
+}
+
+std::vector<i18n_bi::choice> i18n_bi::available(bool allowExternal)
+{
+    std::vector<choice> result{{"auto", name("auto")}, {"en", name("en")}};
+    for (const auto &entry : builtins)
+        result.push_back({entry.code, entry.title});
+    if (allowExternal)
+    {
+        auto exe = paths_bi::exePathWide();
+        auto dir = exe.substr(0, exe.find_last_of(L"\\/") + 1);
+        for (const auto &pattern : {dir + L"*.lang", paths_bi::inDataDirWide(L"*.lang")})
+        {
+            WIN32_FIND_DATAW info{};
+            HANDLE file = FindFirstFileW(pattern.c_str(), &info);
+            if (file == INVALID_HANDLE_VALUE)
+                continue;
+            do
+            {
+                std::wstring title(info.cFileName);
+                if (title.size() <= 5 || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+                    info.nFileSizeHigh || info.nFileSizeLow > 512 * 1024)
+                    continue;
+                title.resize(title.size() - 5);
+                auto code = paths_bi::wideToUtf8(title);
+                if (validLanguageTag(code) && _stricmp(code.c_str(), "example") != 0 &&
+                    std::none_of(result.begin(), result.end(), [&](const choice &c) {
+                        return _stricmp(c.code.c_str(), code.c_str()) == 0;
+                    }))
+                    result.push_back({code, title});
+            } while (FindNextFileW(file, &info));
+            FindClose(file);
+        }
+    }
+    std::sort(result.begin() + 2, result.end(), [](auto &a, auto &b) { return a.code < b.code; });
+    return result;
 }
 
 void i18n_bi::load(const std::string &lang, bool allowExternal)
@@ -158,8 +215,10 @@ void i18n_bi::load(const std::string &lang, bool allowExternal)
 
     // Do not let the old ZIP's loose zh.lang shadow the updated pack.
     // User overrides for built-ins belong in the data directory.
-    if ((code == "zh" && embedded(IDR_LANG_ZH)) || (code == "ru" && embedded(IDR_LANG_RU)))
+    for (const auto &entry : builtins)
     {
+        if (code != entry.code || !embedded(entry.id))
+            continue;
         if (allowExternal)
             parseFile(paths_bi::inDataDirWide(wideFile.c_str()));
         return;
@@ -191,8 +250,9 @@ const std::string &i18n_bi::language()
 const wchar_t *i18n_bi::name(const std::string &code)
 {
     if (code == "auto") return i18n_bi::tr("language.auto", L"Use Windows language");
-    if (code == "ru") return L"Русский";
-    if (code == "zh") return L"简体中文";
+    for (const auto &entry : builtins)
+        if (code == entry.code)
+            return entry.title;
     if (code == "en") return L"English";
     return L"";
 }

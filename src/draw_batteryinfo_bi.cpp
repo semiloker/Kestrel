@@ -398,6 +398,35 @@ const draw_batteryinfo_bi::hit_bi *draw_batteryinfo_bi::findHit(POINT cursorPos)
     return nullptr;
 }
 
+bool draw_batteryinfo_bi::beginMetricDrag(POINT pt)
+{
+    auto hit = findHit(pt);
+    if (!hit || hit->kind != HIT_DRAG) return false;
+    dragMetric = dropMetric = hit->index;
+    return true;
+}
+
+void draw_batteryinfo_bi::updateMetricDrag(POINT pt)
+{
+    auto hit = findHit(pt);
+    dropMetric = hit && (hit->kind == HIT_DRAG || hit->kind == HIT_COLOR) ? hit->index : -1;
+    if (pt.y < headerHeight + 18) scrollBy(-22);
+    else if (pt.y > viewHeight - 24) scrollBy(22);
+}
+
+bool draw_batteryinfo_bi::endMetricDrag(overlay_bi *ov)
+{
+    bool changed = false;
+    if (ov && dropMetric >= 0 && dragMetric != dropMetric)
+    {
+        auto order = ov->hud.orderedIds();
+        changed = editor_bi::move(order, dragMetric, dropMetric);
+        if (changed) ov->hud.metricOrder = std::move(order);
+    }
+    dropMetric = dragMetric = -1;
+    return changed;
+}
+
 bool draw_batteryinfo_bi::isHovered(int kind, int index) const
 {
     return hoverKind == kind && hoverIndex == index;
@@ -1291,7 +1320,43 @@ void draw_batteryinfo_bi::applyPreset(int preset, overlay_bi *ov, resource_usage
     for (auto &metric : ov->hud.metrics)
         metric.showLabel = metric.showRange = true;
 
-    if (preset == 3)
+    if (preset == 4) // Esports
+    {
+        ov->hud.showDisplay = ov->hud.showChargerDeficit = false;
+        ov->hud.showLows = true;
+        ov->hud.metrics[HUD_M_FPS].show = true;
+        ov->hud.metrics[HUD_M_PRE].show = ov->hud.metrics[HUD_M_PRE].graphed = true;
+    }
+    else if (preset == 5) // Laptop
+    {
+        ov->hud.showDisplay = false;
+        bi->info_1s.ChargeLevel_ = bi->info_10s.TimeRemaining_ = true;
+        bi->info_1s.Rate_ = true;
+        ov->hud.metrics[HUD_M_BATTERYD].show = ov->hud.metrics[HUD_M_BATTERYD].graphed = true;
+        ru->cpuInfo.show_packagePower = true;
+        ov->hud.metrics[HUD_M_FPS].show = true;
+    }
+    else if (preset == 6) // Benchmark
+    {
+        ov->hud.showLows = ov->hud.showBottleneck = ov->hud.showEfficiency = true;
+        for (int i : {HUD_M_FPS, HUD_M_PRE, HUD_M_GPUMS})
+            ov->hud.metrics[i].show = ov->hud.metrics[i].graphed = true;
+        ru->cpuInfo.show_UsagePercent = ru->cpuInfo.show_cpuTemp = ru->cpuInfo.show_packagePower = true;
+        ru->gpuInfo.show_gpuLoad = ru->gpuInfo.show_gpuTemp = ru->gpuInfo.show_gpuPower = true;
+        ru->gpuInfo.show_vram = ru->ramInfo.show_dwMemoryLoad = true;
+        for (int i : {HUD_M_CPU, HUD_M_GPU, HUD_M_CPUW, HUD_M_GPUW})
+            ov->hud.metrics[i].graphed = true;
+    }
+    else if (preset == 7) // Streamer
+    {
+        ov->hud.showDisplay = ov->hud.showChargerDeficit = false;
+        ov->hud.showNetwork = true;
+        ov->hud.metrics[HUD_M_FPS].show = true;
+        ru->cpuInfo.show_UsagePercent = ru->gpuInfo.show_gpuLoad = true;
+        for (auto &metric : ov->hud.metrics)
+            metric.showRange = false;
+    }
+    else if (preset == 3)
     {
         ov->hud.showDisplay = false;
         ov->hud.showChargerDeficit = false;
@@ -1415,44 +1480,29 @@ std::string draw_batteryinfo_bi::captureLayout(overlay_bi *ov, resource_usage_bi
     if (!ov || !ru || !bi)
         return std::string();
 
-    std::vector<bool> bits;
-    snapshotRows(ov, ru, bi, bits);
-
-    std::string out = std::format("{}:", (int)bits.size());
-    for (size_t i = 0; i < bits.size(); ++i)
-        out += bits[i] ? '1' : '0';
-
-    return out;
+    editor_bi::preset layout;
+    snapshotRows(ov, ru, bi, layout.flags);
+    layout.appearance = ov->style();
+    layout.order = ov->hud.metricOrder;
+    return layout.encode();
 }
 
-void draw_batteryinfo_bi::applyLayout(const std::string &s, overlay_bi *ov,
+bool draw_batteryinfo_bi::applyLayout(const std::string &s, overlay_bi *ov,
                                       resource_usage_bi *ru, batteryinfo_bi *bi)
 {
-    if (!ov || !ru || !bi)
-        return;
-
-    size_t colon = s.find(':');
-    if (colon == std::string::npos)
-        return;
-
-    int count = atoi(s.substr(0, colon).c_str());
-    std::string bits = s.substr(colon + 1);
-
-    if (count <= 0 || (int)bits.size() < count)
-        return;
-
+    if (!ov || !ru || !bi) return false;
     std::vector<bool> expected;
     snapshotRows(ov, ru, bi, expected);
-
-    if ((int)expected.size() != count && (int)expected.size() - 2 * HUD_M_COUNT != count)
-        return;
-
-    std::vector<bool> in;
-    in.reserve((size_t)count);
-    for (int i = 0; i < count; ++i)
-        in.push_back(bits[(size_t)i] == '1');
-
-    restoreRows(ov, ru, bi, in);
+    editor_bi::preset layout;
+    if (!layout.parse(s, (int)expected.size())) return false;
+    restoreRows(ov, ru, bi, layout.flags);
+    if (layout.extended)
+    {
+        ov->setStyle(layout.appearance);
+        ov->hud.metricOrder = std::move(layout.order);
+    }
+    settingsDirty = true;
+    return true;
 }
 
 int draw_batteryinfo_bi::detectPreset(overlay_bi *ov, resource_usage_bi *ru,
@@ -1466,7 +1516,7 @@ int draw_batteryinfo_bi::detectPreset(overlay_bi *ov, resource_usage_bi *ru,
 
     int found = -1;
 
-    for (int p = 0; p < 4; ++p)
+    for (int p = 0; p < 8; ++p)
     {
         applyPreset(p, ov, ru, bi);
 
@@ -1564,7 +1614,11 @@ void draw_batteryinfo_bi::drawSettingsTab(canvas_bi *target, typography_bi *type
         i18n_bi::tr("preset.minimal", L"Minimal"),
         i18n_bi::tr("preset.gaming", L"Gaming"),
         i18n_bi::tr("preset.everything", L"Everything"),
-        i18n_bi::tr("preset.fps", L"FPS only")};
+        i18n_bi::tr("preset.fps", L"FPS only"),
+        i18n_bi::tr("preset.esports", L"Esports"),
+        i18n_bi::tr("preset.laptop", L"Laptop"),
+        i18n_bi::tr("preset.benchmark", L"Benchmark"),
+        i18n_bi::tr("preset.streamer", L"Streamer")};
     float L = contentLeft();
     float R = contentRight();
     float y = headerHeight + PAD - scrollOffsetY;
@@ -1587,6 +1641,7 @@ void draw_batteryinfo_bi::drawSettingsTab(canvas_bi *target, typography_bi *type
         line(L, y, R, y, pal.border, 1);
     };
     const wchar_t *metrics = i18n_bi::tr("editor.metrics", L"Choose metrics");
+    const wchar_t *styleTitle = i18n_bi::tr("editor.style", L"Style and order");
     const wchar_t *slots = i18n_bi::tr("settings.my_presets", L"My presets");
 
     if (editorPage != EDIT_LAYOUT)
@@ -1594,7 +1649,7 @@ void draw_batteryinfo_bi::drawSettingsTab(canvas_bi *target, typography_bi *type
         button(type, L, y, 98, i18n_bi::tr("editor.back", L"‹   Back"), false, isHovered(HIT_EDITOR, EDIT_LAYOUT));
         pushHit({L, y, L + 98, y + BTN_H}, HIT_EDITOR, EDIT_LAYOUT, nullptr);
         const wchar_t *title = editorPage == EDIT_METRICS ? metrics : editorPage == EDIT_SLOTS ? slots
-                              : i18n_bi::tr("preview.title", L"Overlay preview");
+                              : editorPage == EDIT_STYLE ? styleTitle : i18n_bi::tr("preview.title", L"Overlay preview");
         txt(type->strong, L + 116, y, R, y + BTN_H, pal.text, title);
         y += 54;
     }
@@ -1624,7 +1679,16 @@ void draw_batteryinfo_bi::drawSettingsTab(canvas_bi *target, typography_bi *type
             pushHit({R - 128, y + 18, R - 16, y + 50}, HIT_USERPRESET_SAVE, i, nullptr);
             y += 80;
         }
-        finish(y);
+        float half = (R - L - 12) / 2;
+        for (int i = 0; i < 2; ++i)
+        {
+            float x = L + i * (half + 12);
+            int action = i ? ACT_EXPORT : ACT_IMPORT;
+            button(type, x, y, half, i ? i18n_bi::tr("editor.export", L"Export current preset") :
+                   i18n_bi::tr("editor.import", L"Import preset"), false, isHovered(HIT_ACTION, action));
+            pushHit({x, y, x + half, y + BTN_H}, HIT_ACTION, action, nullptr);
+        }
+        finish(y + BTN_H);
         return;
     }
 
@@ -1646,11 +1710,12 @@ void draw_batteryinfo_bi::drawSettingsTab(canvas_bi *target, typography_bi *type
             settingsDirty = false;
         }
         float segment = (R - L - 12) / 4;
-        fillRR(L, y, R, y + 46, 8, pal.inset);
-        for (int pos = 0; pos < 4; ++pos)
+        fillRR(L, y, R, y + 90, 8, pal.inset);
+        for (int pos = 0; pos < 8; ++pos)
         {
-            int i = (pos + 3) % 4;
-            float x = L + 6 + pos * segment;
+            if (pos == 4) y += 44;
+            int i = pos < 4 ? (pos + 3) % 4 : pos;
+            float x = L + 6 + (pos % 4) * segment;
             bool on = cachedPreset == i;
             if (on || isHovered(HIT_PRESET, i))
                 fillRR(x, y + 5, x + segment, y + 41, 5, on ? pal.text : pal.border);
@@ -1661,12 +1726,44 @@ void draw_batteryinfo_bi::drawSettingsTab(canvas_bi *target, typography_bi *type
         y += 64;
     }
 
-    if (editorPage == EDIT_LAYOUT || editorPage == EDIT_PREVIEW)
+    if (editorPage == EDIT_STYLE)
+    {
+        const auto &appearance = ov->style();
+        auto stepper = [&](int kind, const wchar_t *label, std::wstring value) {
+            txt(type->value, L, y, R - 168, y + BTN_H, pal.text, label, align_bi::left, true);
+            txt(type->strong, R - 118, y, R - 42, y + BTN_H, pal.text, value, align_bi::center);
+            for (int dir : {-1, 1})
+            {
+                float x = dir < 0 ? R - 160 : R - 36;
+                button(type, x, y, 36, dir < 0 ? L"−" : L"+", false, isHovered(kind, dir));
+                pushHit({x, y, x + 36, y + BTN_H}, kind, dir, nullptr);
+            }
+            y += BTN_H + 10;
+        };
+        stepper(HIT_FONT, i18n_bi::tr("editor.font", L"Font size"), std::to_wstring(appearance.font) + L"%");
+        stepper(HIT_SPACING, i18n_bi::tr("editor.spacing", L"Row spacing"), std::to_wstring(appearance.spacing));
+        float half = (R - L - 12) / 2;
+        button(type, L, y, half, ov->editingPosition() ? i18n_bi::tr("compare.done", L"Done") :
+               i18n_bi::tr("editor.move", L"Move overlay"), ov->editingPosition(), isHovered(HIT_ACTION, ACT_POSITION));
+        pushHit({L, y, L + half, y + BTN_H}, HIT_ACTION, ACT_POSITION, nullptr);
+        button(type, R - half, y, half, i18n_bi::tr("editor.reset", L"Reset style"),
+               false, isHovered(HIT_RESETSTYLE, 0));
+        pushHit({R - half, y, R, y + BTN_H}, HIT_RESETSTYLE, 0, nullptr);
+        y += 44;
+        if (ov->editingPosition())
+        {
+            txt(type->small, L, y, R, y + 24, pal.text,
+                i18n_bi::tr("editor.grab", L"Drag the overlay on your desktop. Release to save."));
+            y += 34;
+        }
+    }
+
+    if (editorPage == EDIT_LAYOUT || editorPage == EDIT_PREVIEW || editorPage == EDIT_STYLE)
     {
         auto panel = measureOverlayPanel(ov);
         float widthFit = (std::min)(1.0f, (R - L - 44) / panel.width);
         float height = editorPage == EDIT_PREVIEW ? panel.height * widthFit + 56
-                                                  : std::clamp(viewHeight - 449, 164.0f, 310.0f);
+                                                  : std::clamp(viewHeight - 550, 164.0f, 310.0f);
         card(L, y, R, y + height);
         float fit = (std::min)(widthFit, (height - 56) / panel.height);
         if (editorPage == EDIT_LAYOUT && fit < widthFit - 0.001f)
@@ -1691,6 +1788,54 @@ void draw_batteryinfo_bi::drawSettingsTab(canvas_bi *target, typography_bi *type
             return;
         }
         y += height + 12;
+        if (editorPage == EDIT_STYLE)
+        {
+            txt(type->small, L, y, R, y + 30, pal.muted,
+                i18n_bi::tr("editor.drag", L"Drag rows to reorder. Click a swatch to change graph color."));
+            y += 38;
+            std::array<std::wstring, HUD_M_COUNT> names;
+            for (int g = GROUP_OVERLAY; g < GROUP_BEHAVIOR; ++g)
+            {
+                buildGroupRows(g, ov, ru, bi, rowScratch);
+                for (const auto &row : rowScratch)
+                {
+                    if (row.metricId < 0 || !row.show || !*row.show) continue;
+                    int id = row.metricId;
+                    names[id] = std::wstring(GROUP_NAMES[g]) + L"   ·   " + row.label;
+                    if (id == HUD_M_NETDOWN)
+                    {
+                        names[HUD_M_NETUP] = names[id] + L"   UP";
+                        names[id] += L"   DW";
+                    }
+                }
+            }
+            for (int id : ov->hud.orderedIds())
+            {
+                if (names[id].empty()) continue;
+                auto &m = ov->hud.metrics[id];
+                bool hot = isHovered(HIT_DRAG, id) || id == dragMetric;
+                fillRR(L, y, R, y + 40, 5, hot ? pal.border : pal.inset);
+                for (int bar : {16, 20, 24})
+                    line(L + 14, y + bar, L + 26, y + bar, pal.muted, 1);
+                txt(type->value, L + 40, y, R - 60, y + 40, pal.text, names[id], align_bi::left, true);
+                if (m.graph != HUD_G_NONE)
+                {
+                    int rgb = ov->style().colors[id];
+                    fillRR(R - 42, y + 10, R - 14, y + 30, 4, rgb < 0 ? ov->resolveColor(m.color) : ink_bi(rgb));
+                    strokeRR(R - 42, y + 10, R - 14, y + 30, 4, pal.borderStrong, 1);
+                    pushHit({R - 54, y, R, y + 40}, HIT_COLOR, id, nullptr);
+                }
+                pushHit({L, y, R, y + 44}, HIT_DRAG, id, nullptr);
+                if (dropMetric == id)
+                    strokeRR(L, y, R, y + 40, 5, pal.text, 1);
+                y += 44;
+            }
+            button(type, L, y + 8, R - L, i18n_bi::tr("editor.reset_order", L"Reset metric order"),
+                   false, isHovered(HIT_RESETORDER, 0));
+            pushHit({L, y + 8, R, y + 8 + BTN_H}, HIT_RESETORDER, 0, nullptr);
+            finish(y + 8 + BTN_H);
+            return;
+        }
         if (!ov->show_on_screen_display)
         {
             txt(type->small, L + 10, y, R, y + 24, pal.faint,
@@ -1698,6 +1843,7 @@ void draw_batteryinfo_bi::drawSettingsTab(canvas_bi *target, typography_bi *type
             y += 32;
         }
         link(metrics, EDIT_METRICS);
+        link(styleTitle, EDIT_STYLE);
         link(slots, EDIT_SLOTS);
         finish(y);
         return;
@@ -2350,7 +2496,7 @@ void draw_batteryinfo_bi::drawAppearanceTab(canvas_bi *target, typography_bi *ty
     for (int i = 0; i < 4; ++i)
     {
         float bx = IX + i * (boxW + boxGap);
-        bool selected = (ov && (int)ov->corner == i);
+        bool selected = (ov && ov->positionX < 0 && (int)ov->corner == i);
         bool hot = isHovered(HIT_CORNER, i);
 
         if (selected)
@@ -2882,6 +3028,7 @@ draw_batteryinfo_bi::click_result_bi draw_batteryinfo_bi::handleClick(POINT curs
         case HIT_CORNER:
             if (ov)
             {
+                ov->positionX = ov->positionY = -1;
                 ov->corner = (overlay_bi::corner_bi)h.index;
                 ov->UpdatePosition();
                 result.needsSave = true;
@@ -2949,9 +3096,7 @@ draw_batteryinfo_bi::click_result_bi draw_batteryinfo_bi::handleClick(POINT curs
                 std::vector<int> &order = ov->hud.metricOrder;
                 if (order.empty())
                 {
-                    order.resize(HUD_M_COUNT);
-                    for (int mi = 0; mi < HUD_M_COUNT; ++mi)
-                        order[mi] = mi;
+                    order = ov->hud.orderedIds();
                 }
 
                 int metricId = -1;
@@ -2986,6 +3131,24 @@ draw_batteryinfo_bi::click_result_bi draw_batteryinfo_bi::handleClick(POINT curs
                         }
                     }
                 }
+            }
+            break;
+
+        case HIT_COLOR:
+            colorTarget = h.index;
+            result.action = ACT_COLOR;
+            break;
+        case HIT_RESETSTYLE:
+        case HIT_FONT:
+        case HIT_SPACING:
+            if (ov)
+            {
+                auto style = ov->style();
+                if (h.kind == HIT_RESETSTYLE) style = {};
+                if (h.kind == HIT_FONT) style.font = std::clamp(style.font + 5 * h.index, 75, 150);
+                if (h.kind == HIT_SPACING) style.spacing = std::clamp(style.spacing + h.index, 0, 12);
+                ov->setStyle(style);
+                result.needsSave = true;
             }
             break;
 

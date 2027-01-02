@@ -3,6 +3,7 @@
 
 #include <string>
 #include <atomic>
+#include "sampling_bi.h"
 #include <iostream>
 #include <iomanip>
 #include <sstream>
@@ -125,6 +126,7 @@ public:
     void startSampler(int intervalMs) override;
     void stopSampler() override;
     void setSamplerInterval(int intervalMs) override;
+    void setSensors(unsigned mask) { sensors.store(mask, std::memory_order_relaxed); }
     void setSamplerTarget(DWORD pid) override;
     int samplerInterval() const override
     {
@@ -186,6 +188,7 @@ private:
 
     HANDLE samplerThread = NULL;
     HANDLE samplerStop = NULL;
+    std::atomic<unsigned> sensors{sampling_bi::all};
     std::atomic<LONG> samplerIntervalMs{200};
     std::atomic<DWORD> samplerTargetPid{0};
 

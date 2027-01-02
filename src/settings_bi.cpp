@@ -804,6 +804,11 @@ void settings_bi::applyTo(resource_usage_bi *ru, overlay_bi *ov,
         ov->show_on_screen_display = getBool("hud.enabled", ov->show_on_screen_display);
         int margin = getInt("hud.margin", ov->margin);
         ov->margin = std::clamp(margin, 0, 200);
+        ov->positionX = std::clamp(getInt("hud.positionX", -1), -1, 10000);
+        ov->positionY = std::clamp(getInt("hud.positionY", -1), -1, 10000);
+        editor_bi::style appearance;
+        editor_bi::decodeStyle(getString("hud.style", ""), appearance);
+        ov->setStyle(appearance);
         ov->setScale(getInt("hud.scale", ov->getScale()));
         int alpha = getInt("hud.alpha", ov->overlayAlpha);
         ov->overlayAlpha = std::clamp(alpha, 0, 255);
@@ -935,6 +940,9 @@ void settings_bi::collectStateFrom(const resource_usage_bi *ru, const overlay_bi
     {
         setBool("hud.enabled", ov->show_on_screen_display);
         setInt("hud.margin", ov->margin);
+        setInt("hud.positionX", ov->positionX);
+        setInt("hud.positionY", ov->positionY);
+        setString("hud.style", ov->style().encode());
         setInt("hud.scale", ov->getScale());
         setInt("hud.alpha", ov->overlayAlpha);
         setBool("hud.autoHide", ov->autoHideOverlay);

@@ -4,6 +4,9 @@
 
 #include <vector>
 #include <cmath>
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 static const char OVERLAY_CLASS_NAME[] = APP_OVERLAY_CLASS;
 
@@ -16,12 +19,77 @@ overlay_bi::~overlay_bi()
 
 LRESULT CALLBACK overlay_bi::StaticWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
-    return DefWindowProc(hwnd, uMsg, wParam, lParam);
+    if (uMsg == WM_NCCREATE)
+    {
+        auto cs = reinterpret_cast<CREATESTRUCTA *>(lParam);
+        SetWindowLongPtrA(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
+    }
+    auto ov = reinterpret_cast<overlay_bi *>(GetWindowLongPtrA(hwnd, GWLP_USERDATA));
+    if (ov && ov->positioning)
+    {
+        POINT pt{};
+        GetCursorPos(&pt);
+        switch (uMsg)
+        {
+        case WM_SETCURSOR:
+            SetCursor(LoadCursor(nullptr, IDC_SIZEALL));
+            return TRUE;
+        case WM_LBUTTONDOWN:
+        {
+            RECT r{};
+            GetWindowRect(hwnd, &r);
+            ov->grab = {pt.x - r.left, pt.y - r.top};
+            ov->dragging = true;
+            SetCapture(hwnd);
+            return 0;
+        }
+        case WM_MOUSEMOVE:
+        case WM_LBUTTONUP:
+            if (ov->dragging)
+            {
+                MONITORINFO mi{};
+                mi.cbSize = sizeof(mi);
+                HMONITOR monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+                if (GetMonitorInfoW(monitor, &mi))
+                {
+                    ov->targetMonitor = monitor;
+                    auto r = mi.rcMonitor;
+                    ov->positionX = editor_bi::fraction(pt.x - ov->grab.x - r.left, r.right - r.left - ov->panelW);
+                    ov->positionY = editor_bi::fraction(pt.y - ov->grab.y - r.top, r.bottom - r.top - ov->panelH);
+                    ov->Render();
+                }
+                if (uMsg == WM_LBUTTONUP)
+                    ov->editPosition(false);
+            }
+            return 0;
+        case WM_CAPTURECHANGED:
+        case WM_CANCELMODE:
+        case WM_RBUTTONDOWN:
+            ov->editPosition(false);
+            return 0;
+        }
+    }
+    return DefWindowProcA(hwnd, uMsg, wParam, lParam);
+}
+
+void overlay_bi::editPosition(bool enabled)
+{
+    if (positioning == enabled) return;
+    positioning = enabled;
+    updateClickThrough();
+    if (!enabled)
+    {
+        dragging = false;
+        if (g_hwnd && GetCapture() == g_hwnd)
+            ReleaseCapture();
+        if (owner)
+            PostMessageW(owner, positionSaved, 0, 0);
+    }
 }
 
 void overlay_bi::CreateOverlayWindow(HINSTANCE hInstance, HWND parentHwnd)
 {
-    (void)parentHwnd;
+    owner = parentHwnd;
 
     if (g_hwnd != NULL && IsWindow(g_hwnd))
         return;
@@ -49,7 +117,7 @@ void overlay_bi::CreateOverlayWindow(HINSTANCE hInstance, HWND parentHwnd)
         APP_NAME " HUD",
         WS_POPUP,
         0, 0, w, h,
-        NULL, NULL, hInstance, NULL);
+        NULL, NULL, hInstance, this);
 
     if (g_hwnd == NULL)
         return;
@@ -70,6 +138,7 @@ void overlay_bi::CreateOverlayWindow(HINSTANCE hInstance, HWND parentHwnd)
 
 void overlay_bi::DestroyOverlayWindow()
 {
+    editPosition(false);
     displayed.clear();
     releaseSurface();
 
@@ -86,7 +155,7 @@ void overlay_bi::updateClickThrough()
         return;
 
     LONG_PTR ex = GetWindowLongPtr(g_hwnd, GWL_EXSTYLE);
-    if (clickable)
+    if (clickable || positioning)
         ex &= ~WS_EX_TRANSPARENT;
     else
         ex |= WS_EX_TRANSPARENT;
@@ -118,7 +187,7 @@ void overlay_bi::UpdatePosition()
 
 void overlay_bi::setTargetWindow(HWND target)
 {
-    if (!target || !IsWindow(target))
+    if (positioning || !target || !IsWindow(target))
         return;
 
     HMONITOR monitor = MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST);
@@ -147,6 +216,15 @@ const ink_bi &overlay_bi::resolveColor(hud_color_bi c) const
     }
 }
 
+void overlay_bi::setStyle(const editor_bi::style &next)
+{
+    if (appearance == next) return;
+    appearance = next;
+    int current = hudScale;
+    hudScale = -1;
+    setScale(current);
+}
+
 void overlay_bi::setScale(int percent)
 {
     if (percent == hudScale)
@@ -165,11 +243,11 @@ void overlay_bi::setScale(int percent)
     layout.padRight = 9.0f * s;
     layout.padBottom = 9.0f * s;
     layout.padTop = 9.0f * s;
-    layout.lineHeight = 16.4f * s;
+    layout.lineHeight = (16.4f * appearance.font / 100.f + appearance.spacing) * s;
     layout.cornerRadius = 5.0f * s;
     layout.graphHeight = 50.6f * s;
     layout.graphGap = 13.0f * s;
-    layout.charAdvance = (223.0f / (float)HUD_MIN_COLUMNS) * s;
+    layout.charAdvance = (223.0f / (float)HUD_MIN_COLUMNS) * s * appearance.font / 100.f;
     layout.graphTopNudge = -1.0f * s;
     layout.axisStroke = 1.5f * s;
     layout.graphStroke = 1.0f * s;
@@ -281,13 +359,14 @@ void overlay_bi::paintPanel(canvas_bi &canvas, const std::vector<hud_element_bi>
     canvas.fill({0, 0, width, measureLayout(elements) + layout.padBottom},
                 layout.cornerRadius, theme.panel);
     float y = layout.padTop;
+    float fontHeight = layout.lineHeight - appearance.spacing * hudScale / 100.f;
     for (const auto &el : elements)
     {
         if (el.kind == HUD_EL_ROW)
         {
-            canvas.hudText(left, y, layout.lineHeight, layout.charAdvance, el.row.left, resolveColor(el.row.color));
+            canvas.hudText(left, y, fontHeight, layout.charAdvance, el.row.left, resolveColor(el.row.color));
             float x = right - layout.charAdvance * hud_display_width(el.row.right);
-            canvas.hudText((std::max)(x, left), y, layout.lineHeight, layout.charAdvance, el.row.right, theme.bracket);
+            canvas.hudText((std::max)(x, left), y, fontHeight, layout.charAdvance, el.row.right, theme.bracket);
             y += layout.lineHeight;
             continue;
         }
@@ -329,13 +408,15 @@ void overlay_bi::paintPanel(canvas_bi &canvas, const std::vector<hud_element_bi>
                 curve.height = height;
                 curve.ceiling = ceiling;
             }
+            int rgb = appearance.colors[i];
+            auto color = rgb < 0 ? resolveColor(metric.color) : ink_bi(rgb);
             for (size_t j = 1; j < curve.points.size(); ++j)
             {
                 const auto &a = curve.points[j - 1];
                 const auto &b = curve.points[j];
                 if (b.join)
                     canvas.line(left + a.x, bottom - a.y, left + b.x, bottom - b.y,
-                                layout.graphStroke, resolveColor(metric.color));
+                                layout.graphStroke, color);
             }
         }
         y = bottom + layout.graphGap;
@@ -388,21 +469,20 @@ void overlay_bi::Render()
     monitorInfo.cbSize = sizeof(monitorInfo);
 
     HMONITOR monitor = targetMonitor;
-    if (!monitor)
+    if (!monitor || !GetMonitorInfoW(monitor, &monitorInfo))
     {
-        POINT origin = {0, 0};
-        monitor = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+        targetMonitor = MonitorFromWindow(owner, MONITOR_DEFAULTTOPRIMARY);
+        if (GetMonitorInfoW(targetMonitor, &monitorInfo))
+            bounds = monitorInfo.rcMonitor;
     }
-    if (monitor && GetMonitorInfoW(monitor, &monitorInfo))
+    else
         bounds = monitorInfo.rcMonitor;
 
     POINT ptDst;
-    ptDst.x = (corner == CORNER_TOP_RIGHT || corner == CORNER_BOTTOM_RIGHT)
-                  ? bounds.right - w - margin
-                  : bounds.left + margin;
-    ptDst.y = (corner == CORNER_BOTTOM_LEFT || corner == CORNER_BOTTOM_RIGHT)
-                  ? bounds.bottom - h - margin
-                  : bounds.top + margin;
+    bool rightEdge = corner == CORNER_TOP_RIGHT || corner == CORNER_BOTTOM_RIGHT;
+    bool bottomEdge = corner == CORNER_BOTTOM_LEFT || corner == CORNER_BOTTOM_RIGHT;
+    ptDst.x = bounds.left + editor_bi::offset(bounds.right - bounds.left - w, positionX, rightEdge, margin);
+    ptDst.y = bounds.top + editor_bi::offset(bounds.bottom - bounds.top - h, positionY, bottomEdge, margin);
 
     frame_bi next;
     next.x = ptDst.x;
@@ -414,6 +494,15 @@ void overlay_bi::Render()
         const auto &m = hud.metrics[i];
         if (m.show && m.graphed && m.available && m.graph != HUD_G_NONE)
             next.curves[i] = m.series.revision();
+    }
+    // Reposition an unchanged DIB without painting or uploading a second copy.
+    if ((previous.x != next.x || previous.y != next.y) && displayed == elements)
+    {
+        if (SetWindowPos(g_hwnd, HWND_TOPMOST, next.x, next.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE))
+        {
+            previous.x = next.x;
+            previous.y = next.y;
+        }
     }
     if (previous == next && displayed == elements)
     {
@@ -434,17 +523,43 @@ void overlay_bi::Render()
     GdiFlush();
     auto *bits = static_cast<ar_u32 *>(dibBits);
     canvas_bi canvas({bits, w, h, surfaceW}, 1);
-    for (int y = 0; y < h; ++y)
+    // The opaque panel overwrites every interior pixel. Only the rounded
+    // corners can retain data from a previous frame of a different size.
+    int edge = (std::min)(h, (int)std::ceil(layout.cornerRadius) + 1);
+    for (int y = 0; y < edge; ++y)
+    {
         std::fill_n(bits + y * surfaceW, w, 0u);
+        std::fill_n(bits + (h - 1 - y) * surfaceW, w, 0u);
+    }
     paintPanel(canvas, elements);
     for (int y = 0; y < h; ++y)
     {
         auto *row = bits + y * surfaceW;
-        for (int x = 0; x < w; ++x)
+        int x = 0;
+#if defined(__SSE2__)
+        // Four BGRA pixels at once. Preserve clear corners, and use the
+        // brightest channel for alpha so a saturated line stays premultiplied.
+        const auto rgb = _mm_set1_epi32(0xffffff);
+        const auto zero = _mm_setzero_si128();
+        for (; x + 4 <= w; x += 4)
+        {
+            auto *p = reinterpret_cast<__m128i *>(row + x);
+            auto bgra = _mm_loadu_si128(p);
+            auto channels = _mm_and_si128(bgra, rgb);
+            auto peak = _mm_max_epu8(channels, _mm_srli_epi32(channels, 8));
+            peak = _mm_max_epu8(peak, _mm_srli_epi32(channels, 16));
+            peak = _mm_and_si128(peak, _mm_set1_epi32(255));
+            auto n = _mm_add_epi16(_mm_mullo_epi16(peak, _mm_set1_epi16(39)), _mm_set1_epi16(128));
+            auto alpha = _mm_add_epi16(_mm_set1_epi16(216), _mm_mulhi_epu16(n, _mm_set1_epi16(257)));
+            auto result = _mm_or_si128(channels, _mm_slli_epi32(alpha, 24));
+            _mm_storeu_si128(p, _mm_andnot_si128(_mm_cmpeq_epi32(bgra, zero), result));
+        }
+#endif
+        for (; x < w; ++x)
         {
             if (row[x])
             {
-                unsigned value = row[x] & 255u;
+                unsigned value = (std::max)({row[x] & 255u, (row[x] >> 8) & 255u, (row[x] >> 16) & 255u});
                 unsigned alpha = 216 + (39 * value + 127) / 255;
                 row[x] = (row[x] & 0xFFFFFFu) | (alpha << 24);
             }

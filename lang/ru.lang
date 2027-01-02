@@ -329,3 +329,19 @@ compare.done=Готово
 
 preview.expand=Увеличить
 preview.title=Предпросмотр оверлея
+
+language.search=Поиск языка
+preset.esports=Киберспорт
+preset.laptop=Ноутбук
+preset.benchmark=Тест
+preset.streamer=Стрим
+editor.style=Стиль и порядок
+editor.import=Импорт набора
+editor.export=Экспорт набора
+editor.font=Размер шрифта
+editor.spacing=Интервал строк
+editor.move=Переместить оверлей
+editor.reset=Сбросить стиль
+editor.grab=Перетащите оверлей на экране и отпустите, чтобы сохранить.
+editor.drag=Перетаскивайте строки. Нажмите на образец для выбора цвета графика.
+editor.error=Не удалось прочитать или записать набор.
